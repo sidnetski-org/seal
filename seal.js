@@ -55,6 +55,7 @@ function stopChat(){chatOn=false;chatGen++;$('chat-log').textContent='';seenChat
 $('t-chat').onclick=()=>{$('t-seal').setAttribute('aria-selected',false);$('t-open').setAttribute('aria-selected',false);$('t-chat').setAttribute('aria-selected',true);$('f').hidden=true;$('out').hidden=true;$('msg').textContent='';$('chat-box').hidden=false;startChat()};
 const leaveChat=()=>{$('t-chat').setAttribute('aria-selected',false);$('chat-box').hidden=true;$('f').hidden=false;stopChat()};
 $('t-seal').addEventListener('click',leaveChat);$('t-open').addEventListener('click',leaveChat);
+$('chat-in').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();$('chat-f').requestSubmit()}});
 $('chat-f').addEventListener('submit',async e=>{e.preventDefault();const v=$('chat-in').value;if(!v.trim()||!saved||!RELAY)return;$('chat-send').disabled=true;try{const c=await sealChat(saved.base,v);const r=await fetch(RELAY+'/m',{method:'POST',headers:{'content-type':'application/json','x-seal-token':await tok()},body:JSON.stringify({to:'sid',c})});if(!r.ok)throw new Error('relay '+r.status);$('chat-in').value='';const m=await openChat(saved.base,c,'owner','sid');if(m)addBubble(m,true)}catch(err){$('chat-st').textContent='Not sent ('+(err.message||'error')+'). Try again, or email sid@sidnetski.com.'}finally{$('chat-send').disabled=false}});
 document.addEventListener('visibilitychange',()=>{if(document.hidden){if(chatOn)stopChat()}else if(!$('chat-box').hidden)startChat()});
 }
