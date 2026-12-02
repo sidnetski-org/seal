@@ -49,7 +49,18 @@ async function post(c){const r=await fetch(RELAY+'/m',{method:'POST',headers:{'c
 // ---- Conversation ----
 const seen = new Set(), receipts = new Set(); let latestState = 0;
 let seq = {sid:0, owner:0}, live = false, gen = 0;
-function status(text, bad){$('status').textContent=text||'';$('status').classList.toggle('bad',!!bad)}
+// Errors stay until dismissed, with the time, so they can be read and screenshotted; other notes may be replaced.
+let pinned = false;
+function status(text, bad){
+  const el=$('status');
+  if(bad){
+    pinned = true; el.textContent=''; el.classList.add('bad');
+    const t=document.createElement('span'); t.textContent=text+' ('+new Date().toLocaleTimeString('en-NZ',{hour:'numeric',minute:'2-digit',second:'2-digit'})+')';
+    const b=document.createElement('button'); b.type='button'; b.className='link'; b.textContent='Dismiss'; b.onclick=()=>{pinned=false; el.textContent=''; el.classList.remove('bad')};
+    el.append(t,' ',b); return;
+  }
+  if(pinned) return; el.textContent=text||''; el.classList.remove('bad');
+}
 function nearBottom(){const m=$('main');return m.scrollHeight-m.scrollTop-m.clientHeight<80}
 function show(m, mine, restored){
   if(seen.has(m.id)) return; seen.add(m.id);
