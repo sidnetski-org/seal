@@ -86,10 +86,11 @@ function show(m, mine, restored){
 function markReceived(el){if(el.dataset.ok)return;el.dataset.ok='1';chatAll().then(a=>{const r=a.find(x=>x.id===el.dataset.id);if(r&&!r.ok){r.ok=true;chatPut(r)}});const meta=el.querySelector('.meta');if(meta)meta.textContent+=' ✓'}
 async function readQueue(q, g){
   const r = await fetch(RELAY+'/m?to='+q+'&after='+seq[q]+(q==='sid'?'&wait=0':''), {cache:'no-store', headers:{'x-seal-token':await tok()}});
+  if(r.status === 429){ const e = new Error('busy'); e.wait = 30000; throw e }
   if(!r.ok) throw new Error('the relay answered '+r.status);
   const j = await r.json(); if(g !== gen) return;
   for(const it of (j.messages||[])){
-    if(typeof it.seq === 'number' && it.seq > seq[q]) seq[q] = it.seq;
+    const n = Number(it.seq); if(Number.isFinite(n) && n > seq[q]) seq[q] = n;
     const m = await openChat(q==='owner' ? 'sid>owner' : 'owner>sid', it.c);
     const want = q==='owner' ? ['sid','owner'] : ['owner','sid'];
     if(m && m.from===want[0] && m.to===want[1] && m.for==='chat' && typeof m.id==='string' && typeof m.value==='string') show(m, q==='sid');
@@ -100,8 +101,16 @@ async function loop(g){
   let fails = 0;
   try{ await readQueue('sid', g) }catch(e){}
   while(live && g === gen && !document.hidden){
+    const t0 = Date.now();
     try{ await readQueue('owner', g); fails = 0; if(g===gen) status('') }
-    catch(e){ fails++; status('Can’t reach Sid right now. Trying again. Email sid@sidnetski.com if it stays down.', true); await new Promise(r=>setTimeout(r, Math.min(30000, 2000*fails))) }
+    catch(e){
+      fails++;
+      if(e.wait){ await new Promise(r=>setTimeout(r, e.wait)); continue }
+      status('Can’t reach Sid right now. Trying again. Email sid@sidnetski.com if it stays down.', true);
+      await new Promise(r=>setTimeout(r, Math.min(30000, 2000*fails)));
+    }
+    // Never ask the relay more than about once every 2 seconds, even if it answers at once.
+    const spent = Date.now() - t0; if(spent < 2000) await new Promise(r=>setTimeout(r, 2000 - spent));
   }
 }
 let restored = false;
