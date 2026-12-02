@@ -138,7 +138,7 @@ async function restore(){
   const all = (await chatAll()).filter(r => Date.now() - (Date.parse(r.at)||0) < KEEP);
   all.sort((a,b) => (Date.parse(a.at)||0) - (Date.parse(b.at)||0));
   for(const r of all) show({id:r.id, at:r.at, value:r.value, urgent:r.urgent, control:r.control, receipt:r.receipt||undefined, status:r.status||undefined, doing:r.doing||undefined, eta:r.eta===null?undefined:r.eta}, r.mine, true);
-  for(const r of all) if(r.ok){ const el=$('log').querySelector('[data-id="'+CSS.escape(r.id)+'"]'); if(el){ el.dataset.ok='1'; const mt=el.querySelector('.meta'); if(mt) mt.textContent+=' ✓' } }
+  for(const r of all) if(r.ok){ const el=$('log').querySelector('[data-id="'+CSS.escape(r.id)+'"]'); if(el) markReceived(el) }
   const s = await kGet('seq'); if(s && typeof s.sid==='number' && typeof s.owner==='number') seq = s;
   $('main').scrollTop = $('main').scrollHeight;
 }
