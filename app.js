@@ -250,7 +250,8 @@ async function seenAll(){
 $('notif').onclick = async () => { try{ (await kGet('notif'))==='on' && Notification.permission==='granted' ? await pushOff() : await pushOn() }catch(e){ status('Notifications could not be changed: '+(e.message||'an error'), true) } };
 $('notif-yes').onclick = async () => { try{ await pushOn() }catch(e){ status('Notifications could not be turned on: '+(e.message||'an error'), true) } };
 $('notif-no').onclick = () => { kPut('notif','off'); notifUI() };
-if(canPush) navigator.serviceWorker.addEventListener('message', e => { if(e.data==='pushed' && looking()) seenAll() });
+// Also set the count from the page itself: some desktop browsers show it only when the page sets it.
+if(canPush) navigator.serviceWorker.addEventListener('message', e => { const n = e.data && e.data.pushed; if(!Number.isInteger(n)) return; if(looking()) seenAll(); else { try{ navigator.setAppBadge && navigator.setAppBadge(n) }catch(x){} } });
 
 // ---- Lifecycle ----
 document.addEventListener('visibilitychange', () => { if(document.hidden){ stop(); secReset() } else if(saved){ start(); if(looking()) seenAll() } });

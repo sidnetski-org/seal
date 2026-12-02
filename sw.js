@@ -1,5 +1,5 @@
 // Keeps the page working offline. It only stores the page's own files; it never sees what you type.
-const CACHE='sid-v15';
+const CACHE='sid-v16';
 const FILES=['./','index.html','app.js','manifest.webmanifest','sid-32.png','sid-64.png','sid-180.png','sid-192.png','sid-512.png'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(CACHE).then(c=>c.addAll(FILES)).then(()=>self.skipWaiting()))});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim()))});
@@ -18,7 +18,7 @@ self.addEventListener('push',e=>{e.waitUntil((async()=>{
   try{if(self.navigator.setAppBadge)await self.navigator.setAppBadge(n)}catch(x){}
   const body=kind==='reply'?(n>1?n+' new messages':'New message'):WORDS[kind];
   await self.registration.showNotification('Sid',{body,tag:kind==='emergency'?'sid-emergency':'sid',renotify:true,requireInteraction:kind==='emergency',icon:'sid-192.png',badge:'sid-192.png'});
-  (await self.clients.matchAll({type:'window'})).forEach(c=>c.postMessage('pushed'));
+  (await self.clients.matchAll({type:'window'})).forEach(c=>c.postMessage({pushed:n}));
 })())});
 self.addEventListener('message',e=>{if(e.data==='seen')e.waitUntil(count(null))});
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil((async()=>{const cs=await self.clients.matchAll({type:'window',includeUncontrolled:true});for(const c of cs){if('focus' in c)return c.focus()}return self.clients.openWindow('./')})())});
