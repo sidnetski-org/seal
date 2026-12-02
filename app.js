@@ -54,7 +54,7 @@ function show(m, mine, restored){
   const stick = nearBottom();
   const el = document.createElement('div'); el.className = 'msg ' + (mine ? 'owner' : 'sid'); el.dataset.id = m.id;
   const t = Date.parse(m.at) || 0; el.dataset.t = String(t);
-  if(m.urgent) el.classList.add('urgent');
+  if(m.urgent || m.control === 'stop') el.classList.add('urgent');
   const body = document.createElement('div'); body.className = 'body';
   body.textContent = m.control === 'stop' ? 'Stop requested' : m.value; el.appendChild(body);
   const meta = document.createElement('div'); meta.className = 'meta';
@@ -65,7 +65,7 @@ function show(m, mine, restored){
   if(mine && receipts.has(m.id)) markReceived(el);
   if(stick || mine) $('main').scrollTop = $('main').scrollHeight;
 }
-function markReceived(el){if(el.dataset.ok)return;el.dataset.ok='1';chatAll().then(a=>{const r=a.find(x=>x.id===el.dataset.id);if(r&&!r.ok){r.ok=true;chatPut(r)}});const meta=el.querySelector('.meta');if(meta)meta.textContent+=' · Received'}
+function markReceived(el){if(el.dataset.ok)return;el.dataset.ok='1';chatAll().then(a=>{const r=a.find(x=>x.id===el.dataset.id);if(r&&!r.ok){r.ok=true;chatPut(r)}});const meta=el.querySelector('.meta');if(meta)meta.textContent+=' ✓'}
 async function readQueue(q, g){
   const r = await fetch(RELAY+'/m?to='+q+'&after='+seq[q]+(q==='sid'?'&wait=0':''), {cache:'no-store', headers:{'x-seal-token':await tok()}});
   if(!r.ok) throw new Error('the relay answered '+r.status);
@@ -92,7 +92,7 @@ async function restore(){
   const all = (await chatAll()).filter(r => Date.now() - (Date.parse(r.at)||0) < KEEP);
   all.sort((a,b) => (Date.parse(a.at)||0) - (Date.parse(b.at)||0));
   for(const r of all) show({id:r.id, at:r.at, value:r.value, urgent:r.urgent, control:r.control, receipt:r.receipt||undefined}, r.mine, true);
-  for(const r of all) if(r.ok){ const el=$('log').querySelector('[data-id="'+CSS.escape(r.id)+'"]'); if(el){ el.dataset.ok='1'; const mt=el.querySelector('.meta'); if(mt) mt.textContent+=' · Received' } }
+  for(const r of all) if(r.ok){ const el=$('log').querySelector('[data-id="'+CSS.escape(r.id)+'"]'); if(el){ el.dataset.ok='1'; const mt=el.querySelector('.meta'); if(mt) mt.textContent+=' ✓' } }
   const s = await kGet('seq'); if(s && typeof s.sid==='number' && typeof s.owner==='number') seq = s;
   $('main').scrollTop = $('main').scrollHeight;
 }
