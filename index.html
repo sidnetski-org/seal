@@ -27,7 +27,7 @@ body{background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-syste
 h1{font-weight:700;font-size:clamp(32px,6vw,44px);line-height:1.05;letter-spacing:-.02em;margin:0 0 8px}
 .lede{color:var(--soft);margin:0 0 24px}
 .card{border:1px solid var(--line);border-radius:14px;background:var(--panel);padding:20px}
-.tabs{display:grid;grid-template-columns:1fr 1fr;gap:6px;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:4px;margin-bottom:18px}
+.tabs{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:4px;margin-bottom:18px}
 .tabs button{font:600 16px system-ui,sans-serif;min-height:44px;border:0;border-radius:7px;background:transparent;color:var(--ink);cursor:pointer}
 .tabs button[aria-selected=true]{background:var(--lead);color:var(--leadink)}
 label{display:block;font-weight:600;margin:14px 0 6px}
@@ -50,6 +50,7 @@ input:focus,textarea:focus,button:focus-visible{outline:2px solid var(--lead);ou
 .msg{margin-top:10px;font-size:14px;color:var(--soft)}
 .msg.bad{color:var(--bad)}
 .remember{display:flex;align-items:center;gap:8px;font-weight:500;margin-top:12px}.remember input{width:20px;height:20px}.saved{margin:4px 0 10px;font-weight:600}
+.chatlog{display:flex;flex-direction:column;gap:8px;max-height:55vh;overflow-y:auto;margin-bottom:12px}.bub{max-width:85%;padding:10px 12px;border-radius:12px;white-space:pre-wrap;overflow-wrap:anywhere}.bub.me{align-self:flex-end;background:var(--lead);color:var(--leadink)}.bub.sid{align-self:flex-start;background:var(--bg);border:1px solid var(--line)}.bub small{display:block;opacity:.7;font-size:12px;margin-top:4px}
 .how{margin-top:28px;color:var(--soft);font-size:15px}
 </style>
 </head>
@@ -62,6 +63,7 @@ input:focus,textarea:focus,button:focus-visible{outline:2px solid var(--lead);ou
     <div class="tabs" role="tablist">
       <button id="t-seal" role="tab" aria-selected="true">Seal</button>
       <button id="t-open" role="tab" aria-selected="false">Open</button>
+      <button id="t-chat" role="tab" aria-selected="false">Chat</button>
     </div>
 
     <form id="f" autocomplete="on">
@@ -91,6 +93,17 @@ input:focus,textarea:focus,button:focus-visible{outline:2px solid var(--lead);ou
         <button class="plain" id="clear" type="button">Clear</button>
       </div>
     </form>
+
+    <div id="chat-box" hidden>
+      <p class="hint" id="chat-need" hidden>Chat needs the phrase remembered on this device: in the Seal tab, fill in the phrase and tick "Remember on this device".</p>
+      <div id="chat-log" class="chatlog" aria-live="polite"></div>
+      <form id="chat-f" autocomplete="off">
+        <label for="chat-in" class="vh">Message to Sid</label>
+        <textarea id="chat-in" rows="2" placeholder="Message Sid" spellcheck="true"></textarea>
+        <div class="row"><button class="go" id="chat-send" type="submit">Send</button></div>
+      </form>
+      <p class="msg" id="chat-st"></p>
+    </div>
 
     <div class="out" id="out" hidden>
       <h2 id="out-h">Sealed text</h2>
