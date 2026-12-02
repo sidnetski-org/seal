@@ -32,6 +32,15 @@ async function sealWith(label, body){const salt=crypto.getRandomValues(new Uint8
 async function openWith(label, sealed){const t=String(sealed).replace(/\s+/g,'');if(!t.startsWith(PREFIX))return null;let all;try{all=unb64u(t.slice(PREFIX.length))}catch(e){return null}if(all.length<45)return null;try{const key=await keyFrom(saved.base,all.slice(0,16));return JSON.parse(dec.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:all.slice(16,28),additionalData:enc.encode(label)},key,all.slice(28))))}catch(e){return null}}
 const newId = () => hex(crypto.getRandomValues(new Uint8Array(16)));
 
+
+// ---- Chat key (SID3): the slow phrase step once per device, then each message opens in milliseconds ----
+const SEND3 = false; // switched on once Sid's side and the relay accept SID3
+let chatKeyP = null;
+function chatKey(){ if(!chatKeyP) chatKeyP = crypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',salt:enc.encode('seal-chat-key-v1'),iterations:ITER},saved.base,{name:'AES-GCM',length:256},false,['encrypt','decrypt']); return chatKeyP }
+async function seal3(label, body){const iv=crypto.getRandomValues(new Uint8Array(12));const ct=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:enc.encode(label)},await chatKey(),enc.encode(JSON.stringify(body))));const all=new Uint8Array(12+ct.length);all.set(iv,0);all.set(ct,12);return 'SID3.'+b64u(all)}
+async function open3(label, sealed){const t=String(sealed).replace(/\s+/g,'');if(!t.startsWith('SID3.'))return null;let all;try{all=unb64u(t.slice(5))}catch(e){return null}if(all.length<29)return null;try{return JSON.parse(dec.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:all.slice(0,12),additionalData:enc.encode(label)},await chatKey(),all.slice(12))))}catch(e){return null}}
+async function openChat(dir, c){ return String(c).startsWith('SID3.') ? open3('SID3|chat|'+dir, c) : openWith('SID2|chat|'+dir, c) }
+
 // ---- Relay ----
 let relayTok = null;
 async function tok(){if(!relayTok){const hk=await crypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',salt:enc.encode('seal-relay-token-v1'),iterations:ITER},saved.base,{name:'HMAC',hash:'SHA-256',length:256},false,['sign']);relayTok=hex(new Uint8Array(await crypto.subtle.sign('HMAC',hk,enc.encode('seal-relay'))))}return relayTok}
@@ -81,7 +90,7 @@ async function readQueue(q, g){
   const j = await r.json(); if(g !== gen) return;
   for(const it of (j.messages||[])){
     if(typeof it.seq === 'number' && it.seq > seq[q]) seq[q] = it.seq;
-    const m = q==='owner' ? await openWith('SID2|chat|sid>owner', it.c) : await openWith('SID2|chat|owner>sid', it.c);
+    const m = await openChat(q==='owner' ? 'sid>owner' : 'owner>sid', it.c);
     const want = q==='owner' ? ['sid','owner'] : ['owner','sid'];
     if(m && m.from===want[0] && m.to===want[1] && m.for==='chat' && typeof m.id==='string' && typeof m.value==='string') show(m, q==='sid');
   }
@@ -111,7 +120,7 @@ function clearLog(){ stop(); seen.clear(); receipts.clear(); [...$('log').queryS
 
 async function send(value, extra){
   const body = {from:'owner', to:'sid', at:new Date().toISOString(), for:'chat', id:newId(), value, ...(extra||{})};
-  const c = await sealWith('SID2|chat|owner>sid', body);
+  const c = SEND3 ? await seal3('SID3|chat|owner>sid', body) : await sealWith('SID2|chat|owner>sid', body);
   await post(c); show(body, true);
 }
 // Composer: grows with the text; Enter sends, Shift-Enter adds a line.
@@ -146,7 +155,7 @@ $('setup-f').addEventListener('submit', async e => {
   }catch(err){ $('setup-err').textContent = 'This device would not keep the key ('+(err && err.name ? err.name : 'unknown')+'). Try again, or use another browser.' }
   finally{ $('connect').disabled = false }
 });
-$('forget').onclick = async () => { await dbDel(); await chatWipe(); restored = false; seq = {sid:0, owner:0}; saved = null; relayTok = null; clearLog(); $('secrets').hidden = true; $('setup').hidden = false };
+$('forget').onclick = async () => { chatKeyP = null; await dbDel(); await chatWipe(); restored = false; seq = {sid:0, owner:0}; saved = null; relayTok = null; clearLog(); $('secrets').hidden = true; $('setup').hidden = false };
 
 // ---- Secrets: seal for Sid, open from Sid ----
 let mode = 'seal';
