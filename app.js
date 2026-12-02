@@ -56,12 +56,18 @@ async function post(c){const r=await fetch(RELAY+'/m',{method:'POST',headers:{'c
 
 // ---- Conversation ----
 const seen = new Set(), receipts = new Set(); let latestState = 0, sidState = null;
+// Shown just above the message box, like a "typing" line: the task, how long so far, and the step Sid is on now.
 function drawState(){
-  if(!sidState) return; if(sidState.idle){ $('sidstate').textContent = 'Free'; return }
+  const el = $('sidstate'); if(!sidState){ el.textContent=''; return }
+  if(sidState.idle){ el.textContent = 'Sid is free'; return }
   const min = sidState.since ? Math.max(0, Math.floor((Date.now() - sidState.since) / 60000)) : -1;
   const so = min < 0 ? '' : min < 1 ? ' · just started' : min < 60 ? ' · '+min+' min so far' : ' · '+Math.floor(min/60)+' h '+(min%60)+' min so far';
-  $('sidstate').textContent = 'Working' + (sidState.doing ? ': '+sidState.doing : '') + so;
+  el.textContent = '';
+  const dot = document.createElement('span'); dot.className = 'dot'; dot.setAttribute('aria-hidden','true');
+  el.append(dot, 'Sid is ' + (sidState.doing ? lower(sidState.doing) : 'working') + so);
+  if(sidState.step){ const n = document.createElement('span'); n.className = 'now'; n.textContent = 'Now: ' + lower(sidState.step); el.appendChild(n) }
 }
+function lower(t){ return t && /^[A-Z][a-z]/.test(t) ? t[0].toLowerCase() + t.slice(1) : t }
 setInterval(drawState, 30000);
 let seq = {sid:0, owner:0}, live = false, gen = 0;
 // Errors stay until dismissed, with the time, so they can be read and screenshotted; other notes may be replaced.
@@ -79,14 +85,17 @@ function status(text, bad){
 function nearBottom(){const m=$('main');return m.scrollHeight-m.scrollTop-m.clientHeight<80}
 function show(m, mine, restored){
   if(seen.has(m.id)) return; seen.add(m.id);
-  if(!restored) chatPut({id:m.id, mine:!!mine, at:m.at, value:m.value, urgent:!!m.urgent, control:m.control||null, receipt:typeof m.receipt==='string'?m.receipt:null, status:m.status||null, doing:typeof m.doing==='string'?m.doing:null, eta:m.eta===undefined?null:m.eta, since:typeof m.since==='string'?m.since:null, ok:false});
+  const statusOnly = !mine && m.value === '' && m.status && typeof m.receipt !== 'string';
+  if(!restored && !statusOnly) chatPut({id:m.id, mine:!!mine, at:m.at, value:m.value, urgent:!!m.urgent, control:m.control||null, receipt:typeof m.receipt==='string'?m.receipt:null, status:m.status||null, doing:typeof m.doing==='string'?m.doing:null, eta:m.eta===undefined?null:m.eta, since:typeof m.since==='string'?m.since:null, ok:false});
   if(!mine && (m.status === 'idle' || m.status === 'busy')){
     const t = Date.parse(m.at) || 0;
     if(t >= latestState){ latestState = t;
       const doing = typeof m.doing === 'string' ? m.doing.slice(0,80) : '';
       // How long Sid has been at it is a fact; an estimate is a guess, so the line shows the time so far.
       const since = Date.parse(typeof m.since === 'string' ? m.since : m.at) || 0;
-      sidState = m.status === 'idle' ? {idle:true} : {doing, since}; drawState();
+      const step = typeof m.step === 'string' ? m.step.slice(0,100) : '';
+      sidState = m.status === 'idle' ? {idle:true} : {doing, since, step}; drawState();
+      if(!restored) kPut('state', {at:m.at, status:m.status, doing:m.doing, since:m.since, step:m.step});
     }
   }
   if(!mine && m.value === '' && m.status && typeof m.receipt !== 'string') return;
@@ -147,6 +156,7 @@ async function restore(){
   all.sort((a,b) => (Date.parse(a.at)||0) - (Date.parse(b.at)||0));
   for(const r of all) show({id:r.id, at:r.at, value:r.value, urgent:r.urgent, control:r.control, receipt:r.receipt||undefined, status:r.status||undefined, doing:r.doing||undefined, eta:r.eta===null?undefined:r.eta, since:r.since||undefined}, r.mine, true);
   for(const r of all) if(r.ok){ const el=$('log').querySelector('[data-id="'+CSS.escape(r.id)+'"]'); if(el) markReceived(el) }
+  const st = await kGet('state'); if(st && st.at) show({id:'state-'+st.at, from:'sid', at:st.at, value:'', status:st.status, doing:st.doing, since:st.since, step:st.step}, false, true);
   const s = await kGet('seq'); if(s && typeof s.sid==='number' && typeof s.owner==='number') seq = s;
   $('main').scrollTop = $('main').scrollHeight;
 }
