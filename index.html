@@ -51,6 +51,7 @@ input:focus,textarea:focus,button:focus-visible{outline:2px solid var(--lead);ou
 .msg.bad{color:var(--bad)}
 .remember{display:flex;align-items:center;gap:8px;font-weight:500;margin-top:12px}.remember input{width:20px;height:20px}.saved{margin:4px 0 10px;font-weight:600}
 .chatlog{display:flex;flex-direction:column;gap:8px;max-height:55vh;overflow-y:auto;margin-bottom:12px}.bub{max-width:85%;padding:10px 12px;border-radius:12px;white-space:pre-wrap;overflow-wrap:anywhere}.bub.me{align-self:flex-end;background:var(--lead);color:var(--leadink)}.bub.sid{align-self:flex-start;background:var(--bg);border:1px solid var(--line)}.bub small{display:block;opacity:.7;font-size:12px;margin-top:4px}
+.stop{margin-left:auto;color:var(--bad);border-color:var(--bad)}.bub.urgent{outline:2px solid var(--bad)}
 .how{margin-top:28px;color:var(--soft);font-size:15px}
 </style>
 </head>
@@ -100,7 +101,7 @@ input:focus,textarea:focus,button:focus-visible{outline:2px solid var(--lead);ou
       <form id="chat-f" autocomplete="off">
         <label for="chat-in" class="vh">Message to Sid</label>
         <textarea id="chat-in" rows="2" placeholder="Message Sid" spellcheck="true"></textarea>
-        <div class="row"><button class="go" id="chat-send" type="submit">Send</button></div>
+        <div class="row"><button class="go" id="chat-send" type="submit">Send</button><label class="remember" style="margin:0"><input type="checkbox" id="chat-urgent"> Urgent</label><button class="plain stop" id="chat-stop" type="button">Stop Sid</button></div>
       </form>
       <p class="msg" id="chat-st"></p>
     </div>
