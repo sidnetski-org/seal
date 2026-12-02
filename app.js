@@ -12,7 +12,15 @@ const norm = p => p.normalize('NFC').trim();
 
 // ---- The remembered key (non-extractable; the phrase itself is never stored) ----
 let saved = null; // {base, fp}
-function db(){return new Promise((res,rej)=>{const r=indexedDB.open('seal',1);r.onupgradeneeded=()=>r.result.createObjectStore('k');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)})}
+function db(){return new Promise((res,rej)=>{const r=indexedDB.open('seal',2);r.onupgradeneeded=()=>{const d=r.result;if(!d.objectStoreNames.contains('k'))d.createObjectStore('k');if(!d.objectStoreNames.contains('chat'))d.createObjectStore('chat',{keyPath:'id'})};r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)})}
+// Opened chat messages are kept on this device for 90 days, so the conversation opens at once. They are as readable
+// as the remembered key already makes them; "Disconnect this device" deletes them.
+const KEEP=90*864e5;
+async function chatAll(){try{const d=await db();return await new Promise(res=>{const q=d.transaction('chat').objectStore('chat').getAll();q.onsuccess=()=>res(q.result||[]);q.onerror=()=>res([])})}catch(e){return []}}
+async function chatPut(rec){try{const d=await db();d.transaction('chat','readwrite').objectStore('chat').put(rec)}catch(e){}}
+async function chatWipe(){try{const d=await db();await new Promise(res=>{const t=d.transaction(['chat','k'],'readwrite');t.objectStore('chat').clear();t.objectStore('k').delete('seq');t.oncomplete=res;t.onerror=res})}catch(e){}}
+async function kGet(key){try{const d=await db();return await new Promise(res=>{const q=d.transaction('k').objectStore('k').get(key);q.onsuccess=()=>res(q.result||null);q.onerror=()=>res(null)})}catch(e){return null}}
+async function kPut(key,v){try{const d=await db();d.transaction('k','readwrite').objectStore('k').put(v,key)}catch(e){}}
 async function dbGet(){try{const d=await db();return await new Promise(res=>{const q=d.transaction('k').objectStore('k').get('phrase');q.onsuccess=()=>res(q.result||null);q.onerror=()=>res(null)})}catch(e){return null}}
 async function dbPut(v){const d=await db();await new Promise((res,rej)=>{const t=d.transaction('k','readwrite');t.objectStore('k').put(v,'phrase');t.oncomplete=res;t.onerror=()=>rej(t.error)})}
 async function dbDel(){try{const d=await db();await new Promise(res=>{const t=d.transaction('k','readwrite');t.objectStore('k').delete('phrase');t.oncomplete=res;t.onerror=res})}catch(e){}}
@@ -34,8 +42,9 @@ const seen = new Set(), receipts = new Set();
 let seq = {sid:0, owner:0}, live = false, gen = 0;
 function status(text, bad){$('status').textContent=text||'';$('status').classList.toggle('bad',!!bad)}
 function nearBottom(){const m=$('main');return m.scrollHeight-m.scrollTop-m.clientHeight<80}
-function show(m, mine){
+function show(m, mine, restored){
   if(seen.has(m.id)) return; seen.add(m.id);
+  if(!restored) chatPut({id:m.id, mine:!!mine, at:m.at, value:m.value, urgent:!!m.urgent, control:m.control||null, receipt:typeof m.receipt==='string'?m.receipt:null, ok:false});
   if(!mine && typeof m.receipt === 'string'){
     const own=$('log').querySelector('[data-id="'+CSS.escape(m.receipt)+'"]');
     if(own) markReceived(own); else receipts.add(m.receipt);
@@ -56,7 +65,7 @@ function show(m, mine){
   if(mine && receipts.has(m.id)) markReceived(el);
   if(stick || mine) $('main').scrollTop = $('main').scrollHeight;
 }
-function markReceived(el){if(el.dataset.ok)return;el.dataset.ok='1';const meta=el.querySelector('.meta');if(meta)meta.textContent+=' · Received'}
+function markReceived(el){if(el.dataset.ok)return;el.dataset.ok='1';chatAll().then(a=>{const r=a.find(x=>x.id===el.dataset.id);if(r&&!r.ok){r.ok=true;chatPut(r)}});const meta=el.querySelector('.meta');if(meta)meta.textContent+=' · Received'}
 async function readQueue(q, g){
   const r = await fetch(RELAY+'/m?to='+q+'&after='+seq[q]+(q==='sid'?'&wait=0':''), {cache:'no-store', headers:{'x-seal-token':await tok()}});
   if(!r.ok) throw new Error('the relay answered '+r.status);
@@ -67,6 +76,7 @@ async function readQueue(q, g){
     const want = q==='owner' ? ['sid','owner'] : ['owner','sid'];
     if(m && m.from===want[0] && m.to===want[1] && m.for==='chat' && typeof m.id==='string' && typeof m.value==='string') show(m, q==='sid');
   }
+  kPut('seq', seq);
 }
 async function loop(g){
   let fails = 0;
@@ -76,7 +86,17 @@ async function loop(g){
     catch(e){ fails++; status('Can’t reach Sid right now. Trying again. Email sid@sidnetski.com if it stays down.', true); await new Promise(r=>setTimeout(r, Math.min(30000, 2000*fails))) }
   }
 }
-function start(){ if(!saved) return; live = true; gen++; seq = {sid:0, owner:0}; loop(gen) }
+let restored = false;
+async function restore(){
+  if(restored) return; restored = true;
+  const all = (await chatAll()).filter(r => Date.now() - (Date.parse(r.at)||0) < KEEP);
+  all.sort((a,b) => (Date.parse(a.at)||0) - (Date.parse(b.at)||0));
+  for(const r of all) show({id:r.id, at:r.at, value:r.value, urgent:r.urgent, control:r.control, receipt:r.receipt||undefined}, r.mine, true);
+  for(const r of all) if(r.ok){ const el=$('log').querySelector('[data-id="'+CSS.escape(r.id)+'"]'); if(el){ el.dataset.ok='1'; const mt=el.querySelector('.meta'); if(mt) mt.textContent+=' · Received' } }
+  const s = await kGet('seq'); if(s && typeof s.sid==='number' && typeof s.owner==='number') seq = s;
+  $('main').scrollTop = $('main').scrollHeight;
+}
+async function start(){ if(!saved) return; live = true; const g = ++gen; await restore(); if(g === gen) loop(g) }
 function stop(){ live = false; gen++ }
 function clearLog(){ stop(); seen.clear(); receipts.clear(); [...$('log').querySelectorAll('.msg')].forEach(x=>x.remove()); $('empty').hidden=false }
 
@@ -117,7 +137,7 @@ $('setup-f').addEventListener('submit', async e => {
   }catch(err){ $('setup-err').textContent = 'This device would not keep the key ('+(err && err.name ? err.name : 'unknown')+'). Try again, or use another browser.' }
   finally{ $('connect').disabled = false }
 });
-$('forget').onclick = async () => { await dbDel(); saved = null; relayTok = null; clearLog(); $('secrets').hidden = true; $('setup').hidden = false };
+$('forget').onclick = async () => { await dbDel(); await chatWipe(); restored = false; seq = {sid:0, owner:0}; saved = null; relayTok = null; clearLog(); $('secrets').hidden = true; $('setup').hidden = false };
 
 // ---- Secrets: seal for Sid, open from Sid ----
 let mode = 'seal';
