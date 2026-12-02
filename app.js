@@ -55,7 +55,14 @@ async function tok(){if(!relayTok){const hk=await crypto.subtle.deriveKey({name:
 async function post(c){const r=await fetch(RELAY+'/m',{method:'POST',headers:{'content-type':'application/json','x-seal-token':await tok()},body:JSON.stringify({to:'sid',c})});if(!r.ok)throw new Error('the relay answered '+r.status)}
 
 // ---- Conversation ----
-const seen = new Set(), receipts = new Set(); let latestState = 0;
+const seen = new Set(), receipts = new Set(); let latestState = 0, sidState = null;
+function drawState(){
+  if(!sidState) return; if(sidState.idle){ $('sidstate').textContent = 'Free'; return }
+  const min = sidState.since ? Math.max(0, Math.floor((Date.now() - sidState.since) / 60000)) : -1;
+  const so = min < 0 ? '' : min < 1 ? ' · just started' : min < 60 ? ' · '+min+' min so far' : ' · '+Math.floor(min/60)+' h '+(min%60)+' min so far';
+  $('sidstate').textContent = 'Working' + (sidState.doing ? ': '+sidState.doing : '') + so;
+}
+setInterval(drawState, 30000);
 let seq = {sid:0, owner:0}, live = false, gen = 0;
 // Errors stay until dismissed, with the time, so they can be read and screenshotted; other notes may be replaced.
 let pinned = false;
@@ -72,13 +79,14 @@ function status(text, bad){
 function nearBottom(){const m=$('main');return m.scrollHeight-m.scrollTop-m.clientHeight<80}
 function show(m, mine, restored){
   if(seen.has(m.id)) return; seen.add(m.id);
-  if(!restored) chatPut({id:m.id, mine:!!mine, at:m.at, value:m.value, urgent:!!m.urgent, control:m.control||null, receipt:typeof m.receipt==='string'?m.receipt:null, status:m.status||null, doing:typeof m.doing==='string'?m.doing:null, eta:m.eta===undefined?null:m.eta, ok:false});
+  if(!restored) chatPut({id:m.id, mine:!!mine, at:m.at, value:m.value, urgent:!!m.urgent, control:m.control||null, receipt:typeof m.receipt==='string'?m.receipt:null, status:m.status||null, doing:typeof m.doing==='string'?m.doing:null, eta:m.eta===undefined?null:m.eta, since:typeof m.since==='string'?m.since:null, ok:false});
   if(!mine && (m.status === 'idle' || m.status === 'busy')){
     const t = Date.parse(m.at) || 0;
     if(t >= latestState){ latestState = t;
       const doing = typeof m.doing === 'string' ? m.doing.slice(0,80) : '';
-      const eta = (typeof m.eta === 'number' || (typeof m.eta === 'string' && m.eta)) ? ' · about '+m.eta+' min' : '';
-      $('sidstate').textContent = m.status === 'idle' ? 'Free' : ('Working' + (doing ? ': '+doing : '') + eta);
+      // How long Sid has been at it is a fact; an estimate is a guess, so the line shows the time so far.
+      const since = Date.parse(typeof m.since === 'string' ? m.since : m.at) || 0;
+      sidState = m.status === 'idle' ? {idle:true} : {doing, since}; drawState();
     }
   }
   if(!mine && m.value === '' && m.status && typeof m.receipt !== 'string') return;
@@ -137,7 +145,7 @@ async function restore(){
   if(restored) return; restored = true;
   const all = (await chatAll()).filter(r => Date.now() - (Date.parse(r.at)||0) < KEEP);
   all.sort((a,b) => (Date.parse(a.at)||0) - (Date.parse(b.at)||0));
-  for(const r of all) show({id:r.id, at:r.at, value:r.value, urgent:r.urgent, control:r.control, receipt:r.receipt||undefined, status:r.status||undefined, doing:r.doing||undefined, eta:r.eta===null?undefined:r.eta}, r.mine, true);
+  for(const r of all) show({id:r.id, at:r.at, value:r.value, urgent:r.urgent, control:r.control, receipt:r.receipt||undefined, status:r.status||undefined, doing:r.doing||undefined, eta:r.eta===null?undefined:r.eta, since:r.since||undefined}, r.mine, true);
   for(const r of all) if(r.ok){ const el=$('log').querySelector('[data-id="'+CSS.escape(r.id)+'"]'); if(el) markReceived(el) }
   const s = await kGet('seq'); if(s && typeof s.sid==='number' && typeof s.owner==='number') seq = s;
   $('main').scrollTop = $('main').scrollHeight;
