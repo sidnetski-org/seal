@@ -79,6 +79,7 @@ footer{padding-bottom:max(var(--gap-m),env(safe-area-inset-bottom))}
 .send:disabled{opacity:.4;cursor:default}
 .status{font-size:var(--size-small);color:var(--text-muted);text-align:center;min-height:1.5em;margin:var(--gap-xs) 0 0}
 .status.bad{color:var(--danger)}
+.ask{text-align:center}
 
 /* Sheets: setup and secrets */
 .sheet{position:fixed;inset:0;background:var(--surface);overflow-y:auto;padding-top:env(safe-area-inset-top);z-index:2}
@@ -123,6 +124,7 @@ textarea.field{min-height:110px;resize:vertical}
         <button class="send" id="send" type="submit" disabled>Send</button>
       </div>
     </form>
+    <p class="hint ask" id="notif-ask" hidden>Get a notification when Sid replies? <button class="link" id="notif-yes" type="button">Turn on</button> <button class="link" id="notif-no" type="button">Not now</button></p>
     <p class="status" id="status" role="status"></p>
   </div></footer>
 </div>
@@ -166,7 +168,7 @@ textarea.field{min-height:110px;resize:vertical}
     <div class="row"><button class="btn" id="sec-show" type="button" hidden>Show</button><button class="btn" id="sec-copy" type="button">Copy</button></div>
     <p class="hint" id="sec-note"></p>
   </div>
-  <div class="row"><button class="link" id="forget" type="button">Disconnect this device</button></div>
+  <div class="row"><button class="link" id="notif" type="button" hidden>Turn on notifications</button><button class="link" id="forget" type="button">Disconnect this device</button></div>
 </div></section>
 
 <script src="app.js"></script>

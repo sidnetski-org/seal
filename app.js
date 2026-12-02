@@ -179,11 +179,11 @@ $('setup-f').addEventListener('submit', async e => {
     const base = await crypto.subtle.importKey('raw', enc.encode(p), 'PBKDF2', false, ['deriveKey']);
     const fp = await fingerprint(p); await dbPut({base, fp});
     const back = await dbGet(); if(!back || !back.base) throw new Error('not kept');
-    saved = back; $('phrase').value = ''; $('setup').hidden = true; start(); $('input').focus();
+    saved = back; $('phrase').value = ''; $('setup').hidden = true; start(); notifUI(); $('input').focus();
   }catch(err){ $('setup-err').textContent = 'This device would not keep the key ('+(err && err.name ? err.name : 'unknown')+'). Try again, or use another browser.' }
   finally{ $('connect').disabled = false }
 });
-$('forget').onclick = async () => { chatKeyP = null; await dbDel(); await chatWipe(); restored = false; seq = {sid:0, owner:0}; saved = null; relayTok = null; clearLog(); $('secrets').hidden = true; $('setup').hidden = false };
+$('forget').onclick = async () => { if(canPush) await pushOff(); kPut('notif',null); chatKeyP = null; await dbDel(); await chatWipe(); restored = false; seq = {sid:0, owner:0}; saved = null; relayTok = null; clearLog(); $('secrets').hidden = true; $('setup').hidden = false };
 
 // ---- Secrets: seal for Sid, open from Sid ----
 let mode = 'seal';
@@ -210,10 +210,49 @@ $('sec-f').addEventListener('submit', async e => {
   }
 });
 
+// ---- Notifications ----
+// The relay sends a push when Sid replies; it carries only what kind of message is waiting and how many, encrypted to
+// this device by the browser's push standard, never the message itself. Sid decides when to send (quiet hours: only
+// emergencies overnight). See ai-laptop docs/chat-protocol.md.
+const canPush = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+async function pushReg(){ return navigator.serviceWorker.ready }
+async function relay(path, body){ const r = await fetch(RELAY+path, {method:body?'POST':'GET', cache:'no-store', headers:{'content-type':'application/json','x-seal-token':await tok()}, body:body?JSON.stringify(body):undefined}); if(!r.ok) throw new Error('the relay answered '+r.status); return r.json().catch(()=>({})) }
+let pushKey = null;
+async function getKey(){ if(!pushKey){ try{ const j = await relay('/push/key'); if(typeof j.key==='string' && j.key) pushKey = j.key }catch(e){} } return pushKey }
+async function pushOn(){
+  if(!canPush || !saved) return;
+  if(await Notification.requestPermission() !== 'granted'){ status('Notifications are off. You can allow them in your device’s settings for Sid.'); notifUI(); return }
+  const reg = await pushReg(); let sub = await reg.pushManager.getSubscription();
+  if(!sub){ const key = await getKey(); if(!key) throw new Error('the relay is not ready for notifications yet'); sub = await reg.pushManager.subscribe({userVisibleOnly:true, applicationServerKey:unb64u(key)}) }
+  await relay('/push/sub', {sub:sub.toJSON()}); kPut('notif','on'); notifUI(); status('Notifications are on.');
+}
+async function pushOff(){
+  try{ const reg = await pushReg(); const sub = await reg.pushManager.getSubscription(); if(sub){ await relay('/push/unsub', {endpoint:sub.endpoint}).catch(()=>{}); await sub.unsubscribe() } }catch(e){}
+  kPut('notif','off'); notifUI(); status('Notifications are off on this device.');
+}
+// Sent again each time the app opens, so the relay always has this device even if it lost it.
+async function pushRefresh(){ try{ if(!canPush || Notification.permission!=='granted' || await kGet('notif')!=='on') return; const sub = await (await pushReg()).pushManager.getSubscription(); if(sub) await relay('/push/sub', {sub:sub.toJSON()}); else await pushOn() }catch(e){} }
+async function notifUI(){
+  // Shown only once the relay can send notifications.
+  const ready = canPush && !!saved && !!(await getKey());
+  const on = ready && Notification.permission==='granted' && await kGet('notif')==='on';
+  $('notif').hidden = !ready; $('notif').textContent = on ? 'Turn off notifications' : 'Turn on notifications';
+  $('notif-ask').hidden = !ready || on || Notification.permission==='denied' || await kGet('notif') !== null;
+}
+// Opening the app clears the count on its icon and the notifications already shown.
+async function seenAll(){
+  try{ navigator.clearAppBadge && await navigator.clearAppBadge() }catch(e){}
+  try{ const reg = await pushReg(); (await reg.getNotifications()).forEach(n => n.close()); reg.active && reg.active.postMessage('seen') }catch(e){}
+}
+$('notif').onclick = async () => { try{ (await kGet('notif'))==='on' && Notification.permission==='granted' ? await pushOff() : await pushOn() }catch(e){ status('Notifications could not be changed: '+(e.message||'an error'), true) } };
+$('notif-yes').onclick = async () => { try{ await pushOn() }catch(e){ status('Notifications could not be turned on: '+(e.message||'an error'), true) } };
+$('notif-no').onclick = () => { kPut('notif','off'); notifUI() };
+if(canPush) navigator.serviceWorker.addEventListener('message', e => { if(e.data==='pushed' && !document.hidden) seenAll() });
+
 // ---- Lifecycle ----
-document.addEventListener('visibilitychange', () => { if(document.hidden){ stop(); secReset() } else if(saved) start() });
+document.addEventListener('visibilitychange', () => { if(document.hidden){ stop(); secReset() } else if(saved){ start(); seenAll() } });
 window.addEventListener('pagehide', secReset);
-dbGet(true).then(v => { if(v && v.base){ saved = v; start() } else $('setup').hidden = false; fit() },
+dbGet(true).then(v => { if(v && v.base){ saved = v; start(); seenAll(); notifUI(); pushRefresh() } else $('setup').hidden = false; fit() },
   e => { fit(); status('This device’s storage could not be read ('+(e && (e.name||e.message) || 'unknown')+'). Close the app fully and open it again; your phrase is not lost.', true) });
 if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 }
