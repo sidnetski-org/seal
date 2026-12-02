@@ -37,7 +37,7 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden)wipe()});
 window.addEventListener('pagehide',wipe);
 
 // ---- Chat (D-60) ----
-const RELAY=''; // set to Sid's relay address, e.g. https://relay.example.workers.dev
+const RELAY='https://seal-relay.seal-relay.workers.dev'; // set to Sid's relay address, e.g. https://relay.example.workers.dev
 const seenChat=new Set(); let chatSeq={sid:0,owner:0}; let chatOn=false; let chatGen=0;
 const hex=b=>Array.from(b,x=>x.toString(16).padStart(2,'0')).join('');
 async function sealChat(base,text){const salt=crypto.getRandomValues(new Uint8Array(16)),iv=crypto.getRandomValues(new Uint8Array(12));const key=await keyFrom(base,salt);const body=JSON.stringify({from:'owner',to:'sid',at:new Date().toISOString(),for:'chat',id:hex(crypto.getRandomValues(new Uint8Array(16))),value:text});const ct=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:aad('owner','sid')},key,enc.encode(body)));const all=new Uint8Array(28+ct.length);all.set(salt,0);all.set(iv,16);all.set(ct,28);return PREFIX+b64u(all)}
