@@ -45,7 +45,9 @@ button,input,textarea{font:inherit;color:inherit}
 .col{width:100%;max-width:var(--column);margin:0 auto;padding-inline:var(--gap-l)}
 header{padding-top:env(safe-area-inset-top);border-bottom:1px solid var(--line)}
 .bar{display:flex;align-items:center;gap:var(--gap-s);min-height:52px}
-.bar h1{font-size:var(--size-title);font-weight:600;margin:0;flex:1}
+.who{flex:1;display:flex;flex-direction:column;justify-content:center;min-height:52px}
+.bar h1{font-size:var(--size-title);font-weight:600;margin:0;line-height:1.2}
+.sidstate{margin:0;font-size:var(--size-small);color:var(--text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .link{background:none;border:0;padding:0 var(--gap-s);min-height:var(--tap);cursor:pointer;color:var(--text-muted);font-size:var(--size-small)}
 .link:hover{color:var(--text)}
 .stop{background:var(--danger);color:var(--danger-text);border:0;border-radius:var(--radius-m);min-height:36px;padding:0 var(--gap-m);font-weight:600;font-size:var(--size-small);cursor:pointer}
@@ -101,7 +103,7 @@ textarea.field{min-height:110px;resize:vertical}
 <body>
 <div class="app">
   <header><div class="col bar">
-    <h1>Sid</h1>
+    <div class="who"><h1>Sid</h1><p class="sidstate" id="sidstate"></p></div>
     <button class="link" id="open-secrets" type="button">Secrets</button>
     <button class="stop" id="stop" type="button">Stop Sid</button>
   </div></header>
