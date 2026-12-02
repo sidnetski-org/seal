@@ -19,7 +19,7 @@
   color-scheme:light dark;
   --surface:#f4f3f1; --surface-raised:#ffffff; --surface-owner:#e4e2de; --surface-sheet:#ffffff;
   --text:#1f1e1c; --text-muted:#5f5c57; --line:#dcd9d4; --accent:#1f1e1c; --accent-text:#ffffff;
-  --danger:#b42318; --danger-surface:#fdecea; --focus:#2563eb;
+  --danger:#b42318; --danger-text:#ffffff; --danger-surface:#fdecea; --focus:#2563eb;
   --font:"Open Sans",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
   --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
   --size-title:18px; --size-body:16px; --size-small:13px;
@@ -30,7 +30,7 @@
 @media (prefers-color-scheme: dark){:root{
   --surface:#1c1b1a; --surface-raised:#2a2927; --surface-owner:#34322f; --surface-sheet:#242321;
   --text:#ecebe8; --text-muted:#aaa69f; --line:#3a3835; --accent:#ecebe8; --accent-text:#1c1b1a;
-  --danger:#ff8a80; --danger-surface:#3a1f1c; --focus:#8ab4ff;
+  --danger:#ff8a80; --danger-text:#1c1b1a; --danger-surface:#3a1f1c; --focus:#8ab4ff;
 }}
 *{box-sizing:border-box;min-width:0}
 html,body{height:100%;margin:0}
@@ -48,8 +48,9 @@ header{padding-top:env(safe-area-inset-top);border-bottom:1px solid var(--line)}
 .bar h1{font-size:var(--size-title);font-weight:600;margin:0;flex:1}
 .link{background:none;border:0;padding:0 var(--gap-s);min-height:var(--tap);cursor:pointer;color:var(--text-muted);font-size:var(--size-small)}
 .link:hover{color:var(--text)}
-.stop{color:var(--danger)}
-.stop:hover{color:var(--danger)}
+.stop{background:var(--danger);color:var(--danger-text);border:0;border-radius:var(--radius-m);min-height:36px;padding:0 var(--gap-m);font-weight:600;font-size:var(--size-small);cursor:pointer}
+.stop:hover{filter:brightness(1.08)}
+.stop:disabled{opacity:.5}
 main{overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
 .log{display:flex;flex-direction:column;gap:var(--gap-l);padding-block:var(--gap-xl)}
 .empty{color:var(--text-muted);text-align:center;margin-top:20vh;font-size:var(--size-small)}
@@ -60,7 +61,7 @@ main{overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touc
 .msg.sid .body{padding:0}
 .meta{font-size:var(--size-small);color:var(--text-muted)}
 .msg.owner .meta{align-self:flex-end}
-.tag{font-size:var(--size-small);color:var(--danger);font-weight:600}
+.msg.owner.urgent .body{background:var(--danger);color:var(--danger-text)}
 
 /* Composer */
 footer{padding-bottom:max(var(--gap-m),env(safe-area-inset-bottom))}
@@ -102,7 +103,7 @@ textarea.field{min-height:110px;resize:vertical}
   <header><div class="col bar">
     <h1>Sid</h1>
     <button class="link" id="open-secrets" type="button">Secrets</button>
-    <button class="link stop" id="stop" type="button">Stop Sid</button>
+    <button class="stop" id="stop" type="button">Stop Sid</button>
   </div></header>
 
   <main id="main"><div class="col log" id="log" aria-live="polite">

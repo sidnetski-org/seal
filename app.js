@@ -54,11 +54,11 @@ function show(m, mine, restored){
   const stick = nearBottom();
   const el = document.createElement('div'); el.className = 'msg ' + (mine ? 'owner' : 'sid'); el.dataset.id = m.id;
   const t = Date.parse(m.at) || 0; el.dataset.t = String(t);
-  if(m.urgent){const tag=document.createElement('span');tag.className='tag';tag.textContent='Urgent';el.appendChild(tag)}
+  if(m.urgent) el.classList.add('urgent');
   const body = document.createElement('div'); body.className = 'body';
   body.textContent = m.control === 'stop' ? 'Stop requested' : m.value; el.appendChild(body);
   const meta = document.createElement('div'); meta.className = 'meta';
-  meta.textContent = t ? new Date(t).toLocaleString('en-NZ',{weekday:'short',hour:'numeric',minute:'2-digit'}) : '';
+  meta.textContent = (m.urgent ? 'Urgent · ' : '') + (t ? new Date(t).toLocaleString('en-NZ',{weekday:'short',hour:'numeric',minute:'2-digit'}) : '');
   el.appendChild(meta);
   const after = [...$('log').querySelectorAll('.msg')].find(x => Number(x.dataset.t) > t);
   $('log').insertBefore(el, after || null);
