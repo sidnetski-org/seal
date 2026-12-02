@@ -1,128 +1,169 @@
 <!doctype html>
-<html lang="en">
+<html lang="en-NZ">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; connect-src 'self' https://seal-relay.seal-relay.workers.dev; manifest-src 'self'; worker-src 'self'; form-action 'none'; base-uri 'none'; object-src 'none'">
 <meta name="referrer" content="no-referrer">
-<title>Sid Sealing Page</title>
+<title>Sid</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" href="icon-192.png">
-<meta name="apple-mobile-web-app-title" content="Seal">
-<meta name="theme-color" content="#00463c">
+<meta name="apple-mobile-web-app-title" content="Sid">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#f4f3f1" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1c1b1a" media="(prefers-color-scheme: dark)">
 <style>
-/* VOICE work: a small, exact tool
-   IDEA a sealed envelope: text goes in plain, comes out as a sealed strip only the other side can open
-   PICTURE the tool itself: one card with Seal / Open, the result shown beneath
-   COLOUR white ground, ink, deep green #00463c leading, coral for errors
-   TYPE system fonts only (the page loads nothing from anywhere)
-   LAYOUT one centred column (max 640px): title, short line, the card; same on phone */
-:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0e1412);--ink:light-dark(#121614,#e9efec);--soft:light-dark(#5b6661,#9aa6a0);--line:light-dark(#d9e0dc,#2a3430);--panel:light-dark(#f4f7f5,#151d1a);--lead:light-dark(#00463c,#7fd6b9);--leadink:light-dark(#ffffff,#05201a);--bad:light-dark(#c4361f,#ff8a73)}
-:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+/* Roles, defined once (style guide v1.1; shadcn/ui as reference). Warm greys, as on the laptop's screen. */
+:root{
+  color-scheme:light dark;
+  --surface:#f4f3f1; --surface-raised:#ffffff; --surface-owner:#e4e2de; --surface-sheet:#ffffff;
+  --text:#1f1e1c; --text-muted:#5f5c57; --line:#dcd9d4; --accent:#1f1e1c; --accent-text:#ffffff;
+  --danger:#b42318; --danger-surface:#fdecea; --focus:#2563eb;
+  --font:"Open Sans",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  --size-title:18px; --size-body:16px; --size-small:13px;
+  --gap-xs:4px; --gap-s:8px; --gap-m:12px; --gap-l:16px; --gap-xl:24px;
+  --radius-s:8px; --radius-m:12px; --radius-l:18px;
+  --column:760px; --tap:44px;
+}
+@media (prefers-color-scheme: dark){:root{
+  --surface:#1c1b1a; --surface-raised:#2a2927; --surface-owner:#34322f; --surface-sheet:#242321;
+  --text:#ecebe8; --text-muted:#aaa69f; --line:#3a3835; --accent:#ecebe8; --accent-text:#1c1b1a;
+  --danger:#ff8a80; --danger-surface:#3a1f1c; --focus:#8ab4ff;
+}}
 *{box-sizing:border-box;min-width:0}
-body{background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
-.band{padding-block:clamp(28px,5vw,64px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
-.wrap{max-width:640px;margin:0 auto}
-h1{font-weight:700;font-size:clamp(32px,6vw,44px);line-height:1.05;letter-spacing:-.02em;margin:0 0 8px}
-.lede{color:var(--soft);margin:0 0 24px}
-.card{border:1px solid var(--line);border-radius:14px;background:var(--panel);padding:20px}
-.tabs{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:4px;margin-bottom:18px}
-.tabs button{font:600 16px system-ui,sans-serif;min-height:44px;border:0;border-radius:7px;background:transparent;color:var(--ink);cursor:pointer}
-.tabs button[aria-selected=true]{background:var(--lead);color:var(--leadink)}
-label{display:block;font-weight:600;margin:14px 0 6px}
-.hint{font-size:14px;color:var(--soft);margin:4px 0 0}
-input,textarea{width:100%;font:16px/1.4 system-ui,sans-serif;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:12px}
-textarea{min-height:110px;resize:vertical}
-input:focus,textarea:focus,button:focus-visible{outline:2px solid var(--lead);outline-offset:2px}
+html,body{height:100%;margin:0}
+body{background:var(--surface);color:var(--text);font:var(--size-body)/1.5 var(--font);overflow:hidden;-webkit-text-size-adjust:100%}
+button,input,textarea{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+[hidden]{display:none!important}
 .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
-.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:14px;overflow-wrap:anywhere}
-.check{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-weight:600;color:var(--ink)}
-.row{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}
-.go{font:600 16px system-ui,sans-serif;min-height:48px;padding:0 22px;border:0;border-radius:10px;background:var(--lead);color:var(--leadink);cursor:pointer}
-.plain{font:600 16px system-ui,sans-serif;min-height:48px;padding:0 18px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);cursor:pointer}
-.go:disabled{opacity:.5;cursor:wait}
-.out{margin-top:18px;border-top:1px solid var(--line);padding-top:16px}
-.out h2{font-size:18px;margin:0 0 8px}
-.meta{font-size:14px;color:var(--soft);margin:0 0 8px}
-.result{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:12px;white-space:pre-wrap}
+
+/* Layout: header, scrolling conversation, composer. Only the conversation scrolls. */
+.app{height:100dvh;display:grid;grid-template-rows:auto 1fr auto;padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right)}
+.col{width:100%;max-width:var(--column);margin:0 auto;padding-inline:var(--gap-l)}
+header{padding-top:env(safe-area-inset-top);border-bottom:1px solid var(--line)}
+.bar{display:flex;align-items:center;gap:var(--gap-s);min-height:52px}
+.bar h1{font-size:var(--size-title);font-weight:600;margin:0;flex:1}
+.link{background:none;border:0;padding:0 var(--gap-s);min-height:var(--tap);cursor:pointer;color:var(--text-muted);font-size:var(--size-small)}
+.link:hover{color:var(--text)}
+.stop{color:var(--danger)}
+.stop:hover{color:var(--danger)}
+main{overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+.log{display:flex;flex-direction:column;gap:var(--gap-l);padding-block:var(--gap-xl)}
+.empty{color:var(--text-muted);text-align:center;margin-top:20vh;font-size:var(--size-small)}
+.msg{display:flex;flex-direction:column;gap:var(--gap-xs);max-width:100%}
+.msg .body{white-space:pre-wrap;overflow-wrap:anywhere}
+.msg.owner{align-self:flex-end;max-width:85%}
+.msg.owner .body{background:var(--surface-owner);padding:var(--gap-s) var(--gap-m);border-radius:var(--radius-l)}
+.msg.sid .body{padding:0}
+.meta{font-size:var(--size-small);color:var(--text-muted)}
+.msg.owner .meta{align-self:flex-end}
+.tag{font-size:var(--size-small);color:var(--danger);font-weight:600}
+
+/* Composer */
+footer{padding-bottom:max(var(--gap-m),env(safe-area-inset-bottom))}
+.composer{background:var(--surface-raised);border-radius:var(--radius-l);padding:var(--gap-s);display:flex;flex-direction:column;gap:var(--gap-xs);box-shadow:0 1px 2px rgba(0,0,0,.08)}
+.composer textarea{border:0;background:transparent;resize:none;outline:none;padding:var(--gap-s);max-height:40dvh;line-height:1.5;font-size:var(--size-body)}
+.tools{display:flex;align-items:center;gap:var(--gap-s)}
+.toggle{display:flex;align-items:center;gap:var(--gap-xs);min-height:var(--tap);padding:0 var(--gap-s);border-radius:var(--radius-s);font-size:var(--size-small);color:var(--text-muted);cursor:pointer;user-select:none}
+.toggle input{width:18px;height:18px;margin:0;accent-color:var(--danger)}
+.toggle:has(input:checked){color:var(--danger)}
+.send{margin-left:auto;min-height:var(--tap);min-width:var(--tap);padding:0 var(--gap-l);border:0;border-radius:var(--radius-m);background:var(--accent);color:var(--accent-text);font-weight:600;cursor:pointer}
+.send:disabled{opacity:.4;cursor:default}
+.status{font-size:var(--size-small);color:var(--text-muted);text-align:center;min-height:1.5em;margin:var(--gap-xs) 0 0}
+.status.bad{color:var(--danger)}
+
+/* Sheets: setup and secrets */
+.sheet{position:fixed;inset:0;background:var(--surface);overflow-y:auto;padding-top:env(safe-area-inset-top);z-index:2}
+.sheet .col{padding-block:var(--gap-xl)}
+.sheet h2{font-size:var(--size-title);font-weight:600;margin:0 0 var(--gap-l)}
+label.f{display:block;font-weight:600;margin:var(--gap-l) 0 var(--gap-s)}
+.hint{font-size:var(--size-small);color:var(--text-muted);margin:var(--gap-xs) 0 0}
+.field{width:100%;background:var(--surface-raised);border:1px solid var(--line);border-radius:var(--radius-s);padding:var(--gap-m);font-size:var(--size-body)}
+textarea.field{min-height:110px;resize:vertical}
+.mono{font-family:var(--mono);font-size:var(--size-small);overflow-wrap:anywhere}
+.row{display:flex;flex-wrap:wrap;align-items:center;gap:var(--gap-s);margin-top:var(--gap-l)}
+.btn{min-height:var(--tap);padding:0 var(--gap-l);border-radius:var(--radius-m);border:1px solid var(--line);background:var(--surface-raised);cursor:pointer;font-weight:600}
+.btn.primary{background:var(--accent);color:var(--accent-text);border-color:var(--accent)}
+.btn:disabled{opacity:.4}
+.seg{display:inline-flex;background:var(--surface-raised);border:1px solid var(--line);border-radius:var(--radius-m);padding:var(--gap-xs);gap:var(--gap-xs)}
+.seg button{border:0;background:none;min-height:36px;padding:0 var(--gap-l);border-radius:var(--radius-s);cursor:pointer;font-weight:600;color:var(--text-muted)}
+.seg button[aria-selected=true]{background:var(--surface-owner);color:var(--text)}
+.result{background:var(--surface-raised);border:1px solid var(--line);border-radius:var(--radius-s);padding:var(--gap-m);white-space:pre-wrap;margin-top:var(--gap-m)}
 .masked{filter:blur(6px);user-select:none}
-.msg{margin-top:10px;font-size:14px;color:var(--soft)}
-.msg.bad{color:var(--bad)}
-.remember{display:flex;align-items:center;gap:8px;font-weight:500;margin-top:12px}.remember input{width:20px;height:20px}.saved{margin:4px 0 10px;font-weight:600}
-.chatlog{display:flex;flex-direction:column;gap:8px;max-height:55vh;overflow-y:auto;margin-bottom:12px}.bub{max-width:85%;padding:10px 12px;border-radius:12px;white-space:pre-wrap;overflow-wrap:anywhere}.bub.me{align-self:flex-end;background:var(--lead);color:var(--leadink)}.bub.sid{align-self:flex-start;background:var(--bg);border:1px solid var(--line)}.bub small{display:block;opacity:.7;font-size:12px;margin-top:4px}
-.stop{margin-left:auto;color:var(--bad);border-color:var(--bad)}.bub.urgent{outline:2px solid var(--bad)}
-.how{margin-top:28px;color:var(--soft);font-size:15px}
+.check{font-family:var(--mono);font-weight:600;color:var(--text)}
+.err{color:var(--danger);font-size:var(--size-small);margin-top:var(--gap-s)}
 </style>
 </head>
 <body>
-<div class="band"><div class="wrap">
-  <h1>Seal a secret for Sid</h1>
-  <p class="lede">Everything happens on this device. The page loads nothing and sends nothing; only the sealed text leaves your hands.</p>
+<div class="app">
+  <header><div class="col bar">
+    <h1>Sid</h1>
+    <button class="link" id="open-secrets" type="button">Secrets</button>
+    <button class="link stop" id="stop" type="button">Stop Sid</button>
+  </div></header>
 
-  <div class="card">
-    <div class="tabs" role="tablist">
-      <button id="t-seal" role="tab" aria-selected="true">Seal</button>
-      <button id="t-open" role="tab" aria-selected="false">Open</button>
-      <button id="t-chat" role="tab" aria-selected="false">Chat</button>
-    </div>
+  <main id="main"><div class="col log" id="log" aria-live="polite">
+    <p class="empty" id="empty">No messages yet.</p>
+  </div></main>
 
-    <form id="f" autocomplete="on">
-      <input class="vh" type="text" name="username" value="sid-sealing" autocomplete="username" readonly tabindex="-1" aria-hidden="true">
-      <div id="phrase-box">
-        <label for="phrase">Sealing phrase</label>
-        <input id="phrase" name="password" type="password" autocomplete="current-password" placeholder="Paste or fill from Passwords">
-        <p class="hint">Phrase check: <span class="check" id="fp">none yet</span>. It must match the check saved with "sid-sealing" in your Passwords. If it doesn't, stop: the phrase is wrong or this is not your page.</p>
-        <label class="remember"><input type="checkbox" id="remember"> Remember on this device</label>
-        <p class="hint">Keeps a locked key on this device that can seal and open, but can never show the phrase. Anyone using this device unlocked could then read Sid's messages and send Sid instructions as you.</p>
-      </div>
-      <div id="saved-box" hidden>
-        <p class="saved">Phrase remembered on this device · check <span class="check" id="fp2"></span></p>
-        <button class="plain" id="forget" type="button">Forget it</button>
-      </div>
-
-      <div id="for-box">
-        <label for="purpose">What it is for</label>
-        <input id="purpose" type="text" autocomplete="off" placeholder="e.g. GitHub sidnetski password" maxlength="120">
-      </div>
-
-      <label for="text" id="text-l">Secret to seal</label>
-      <textarea id="text" required spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
-
-      <div class="row">
-        <button class="go" id="go" type="submit">Seal</button>
-        <button class="plain" id="clear" type="button">Clear</button>
+  <footer><div class="col">
+    <form class="composer" id="composer" autocomplete="off">
+      <label for="input" class="vh">Message Sid</label>
+      <textarea id="input" rows="1" placeholder="Message Sid" spellcheck="true"></textarea>
+      <div class="tools">
+        <label class="toggle"><input type="checkbox" id="urgent"> Urgent</label>
+        <button class="send" id="send" type="submit" disabled>Send</button>
       </div>
     </form>
+    <p class="status" id="status" role="status"></p>
+  </div></footer>
+</div>
 
-    <div id="chat-box" hidden>
-      <p class="hint" id="chat-need" hidden>Chat needs the phrase remembered on this device: in the Seal tab, fill in the phrase and tick "Remember on this device".</p>
-      <div id="chat-log" class="chatlog" aria-live="polite"></div>
-      <form id="chat-f" autocomplete="off">
-        <label for="chat-in" class="vh">Message to Sid</label>
-        <textarea id="chat-in" rows="2" placeholder="Message Sid" spellcheck="true"></textarea>
-        <div class="row"><button class="go" id="chat-send" type="submit">Send</button><label class="remember" style="margin:0"><input type="checkbox" id="chat-urgent"> Urgent</label><button class="plain stop" id="chat-stop" type="button">Stop Sid</button></div>
-      </form>
-      <p class="msg" id="chat-st"></p>
+<!-- First run: the shared phrase -->
+<section class="sheet" id="setup" hidden><div class="col">
+  <h2>Connect to Sid</h2>
+  <form id="setup-f" autocomplete="on">
+    <input class="vh" type="text" name="username" value="sid-sealing" autocomplete="username" readonly tabindex="-1" aria-hidden="true">
+    <label class="f" for="phrase">Shared phrase</label>
+    <input class="field" id="phrase" name="password" type="password" autocomplete="current-password">
+    <p class="hint">Check: <span class="check" id="fp">none yet</span>. It must match the check saved with "sid-sealing" in your Passwords. If it does not, stop.</p>
+    <p class="hint">This device keeps a locked key that can send and read messages but never shows the phrase. Anyone using this device unlocked could read Sid's messages and send Sid instructions as you.</p>
+    <div class="row"><button class="btn primary" id="connect" type="submit">Connect</button></div>
+    <p class="err" id="setup-err"></p>
+  </form>
+</div></section>
+
+<!-- Secrets: seal and open, away from the chat -->
+<section class="sheet" id="secrets" hidden><div class="col">
+  <div class="row" style="margin-top:0;justify-content:space-between">
+    <div class="seg" role="tablist">
+      <button id="t-seal" role="tab" aria-selected="true" type="button">Seal</button>
+      <button id="t-open" role="tab" aria-selected="false" type="button">Open</button>
     </div>
-
-    <div class="out" id="out" hidden>
-      <h2 id="out-h">Sealed text</h2>
-      <p class="meta" id="meta"></p>
-      <div class="result mono" id="result"></div>
-      <div class="row"><button class="plain" id="show" type="button" hidden>Show</button><button class="plain" id="copy" type="button">Copy</button></div>
-      <p class="msg" id="out-msg"></p>
+    <button class="link" id="close-secrets" type="button">Done</button>
+  </div>
+  <form id="sec-f" autocomplete="off">
+    <div id="for-box">
+      <label class="f" for="purpose">What it is for</label>
+      <input class="field" id="purpose" type="text" maxlength="120" placeholder="For example: GitHub password">
     </div>
-    <p class="msg" id="msg" role="status"></p>
+    <label class="f" for="sec-text" id="sec-label">Secret</label>
+    <textarea class="field" id="sec-text" spellcheck="false" autocapitalize="off"></textarea>
+    <div class="row"><button class="btn primary" id="sec-go" type="submit">Seal</button><button class="btn" id="sec-clear" type="button">Clear</button></div>
+    <p class="err" id="sec-err"></p>
+  </form>
+  <div id="sec-out" hidden>
+    <p class="hint" id="sec-meta"></p>
+    <div class="result mono" id="sec-result"></div>
+    <div class="row"><button class="btn" id="sec-show" type="button" hidden>Show</button><button class="btn" id="sec-copy" type="button">Copy</button></div>
+    <p class="hint" id="sec-note"></p>
   </div>
+  <div class="row"><button class="link" id="forget" type="button">Disconnect this device</button></div>
+</div></section>
 
-  <div class="how">
-    <strong>To send Sid a secret:</strong> say what it is for, seal it, copy the sealed text, and email it to sid@sidnetski.com or paste it to a chat. Sid acts only on what is sealed inside, never on the email's wording.
-    <br><br><strong>To read one from Sid:</strong> paste Sid's sealed text into Open; it shows who sealed it, when, and what for. Clear the page when you are done, and copy something harmless afterwards so the secret leaves the clipboard.
-    <br><br>Open this page only from its own address, sidnetski-org.github.io/seal, or your home screen icon. It works offline once opened.
-  </div>
-</div></div>
-
-<script src="seal.js"></script>
+<script src="app.js"></script>
 </body>
 </html>

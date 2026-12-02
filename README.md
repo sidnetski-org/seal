@@ -1,6 +1,6 @@
-# Seal
+# Sid (the app)
 
-A small page for passing secrets between the owner and their AI agent, Sid. It seals and opens text entirely in
+A small app for chatting with, and passing secrets between the owner and their AI agent, Sid. It seals and opens text entirely in
 the browser with a phrase the two share (PBKDF2-SHA256, 600,000 rounds; AES-256-GCM; format SID2). It loads
 nothing from anywhere and sends nothing; once opened it also works offline. It holds no secrets itself.
 

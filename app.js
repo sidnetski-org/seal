@@ -1,0 +1,152 @@
+{
+// Sid: chat and secrets with the owner's agent. Everything is sealed on this device (format SID2) with the phrase
+// the owner and Sid share; the relay only ever sees sealed text. See ai-laptop docs/chat-protocol.md.
+const $ = id => document.getElementById(id);
+const RELAY = 'https://seal-relay.seal-relay.workers.dev';
+const ITER = 600000, PREFIX = 'SID2.';
+const enc = new TextEncoder(), dec = new TextDecoder();
+const hex = b => Array.from(b, x => x.toString(16).padStart(2, '0')).join('');
+function b64u(bytes){let s='';for(const b of bytes)s+=String.fromCharCode(b);return btoa(s).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')}
+function unb64u(str){str=str.replace(/-/g,'+').replace(/_/g,'/');while(str.length%4)str+='=';const bin=atob(str);const out=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)out[i]=bin.charCodeAt(i);return out}
+const norm = p => p.normalize('NFC').trim();
+
+// ---- The remembered key (non-extractable; the phrase itself is never stored) ----
+let saved = null; // {base, fp}
+function db(){return new Promise((res,rej)=>{const r=indexedDB.open('seal',1);r.onupgradeneeded=()=>r.result.createObjectStore('k');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)})}
+async function dbGet(){try{const d=await db();return await new Promise(res=>{const q=d.transaction('k').objectStore('k').get('phrase');q.onsuccess=()=>res(q.result||null);q.onerror=()=>res(null)})}catch(e){return null}}
+async function dbPut(v){const d=await db();await new Promise((res,rej)=>{const t=d.transaction('k','readwrite');t.objectStore('k').put(v,'phrase');t.oncomplete=res;t.onerror=()=>rej(t.error)})}
+async function dbDel(){try{const d=await db();await new Promise(res=>{const t=d.transaction('k','readwrite');t.objectStore('k').delete('phrase');t.oncomplete=res;t.onerror=res})}catch(e){}}
+async function fingerprint(p){const h=new Uint8Array(await crypto.subtle.digest('SHA-256',enc.encode('SID-check|'+p)));return Array.from(h.slice(0,4),b=>b.toString(16).padStart(2,'0')).join('').toUpperCase().replace(/(.{4})/,'$1-')}
+async function keyFrom(base,salt){return crypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',salt,iterations:ITER},base,{name:'AES-GCM',length:256},false,['encrypt','decrypt'])}
+
+// ---- Sealing ----
+async function sealWith(label, body){const salt=crypto.getRandomValues(new Uint8Array(16)),iv=crypto.getRandomValues(new Uint8Array(12));const key=await keyFrom(saved.base,salt);const ct=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:enc.encode(label)},key,enc.encode(JSON.stringify(body))));const all=new Uint8Array(28+ct.length);all.set(salt,0);all.set(iv,16);all.set(ct,28);return PREFIX+b64u(all)}
+async function openWith(label, sealed){const t=String(sealed).replace(/\s+/g,'');if(!t.startsWith(PREFIX))return null;let all;try{all=unb64u(t.slice(PREFIX.length))}catch(e){return null}if(all.length<45)return null;try{const key=await keyFrom(saved.base,all.slice(0,16));return JSON.parse(dec.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:all.slice(16,28),additionalData:enc.encode(label)},key,all.slice(28))))}catch(e){return null}}
+const newId = () => hex(crypto.getRandomValues(new Uint8Array(16)));
+
+// ---- Relay ----
+let relayTok = null;
+async function tok(){if(!relayTok){const hk=await crypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',salt:enc.encode('seal-relay-token-v1'),iterations:ITER},saved.base,{name:'HMAC',hash:'SHA-256',length:256},false,['sign']);relayTok=hex(new Uint8Array(await crypto.subtle.sign('HMAC',hk,enc.encode('seal-relay'))))}return relayTok}
+async function post(c){const r=await fetch(RELAY+'/m',{method:'POST',headers:{'content-type':'application/json','x-seal-token':await tok()},body:JSON.stringify({to:'sid',c})});if(!r.ok)throw new Error('the relay answered '+r.status)}
+
+// ---- Conversation ----
+const seen = new Set(), receipts = new Set();
+let seq = {sid:0, owner:0}, live = false, gen = 0;
+function status(text, bad){$('status').textContent=text||'';$('status').classList.toggle('bad',!!bad)}
+function nearBottom(){const m=$('main');return m.scrollHeight-m.scrollTop-m.clientHeight<80}
+function show(m, mine){
+  if(seen.has(m.id)) return; seen.add(m.id);
+  if(!mine && typeof m.receipt === 'string'){
+    const own=$('log').querySelector('[data-id="'+CSS.escape(m.receipt)+'"]');
+    if(own) markReceived(own); else receipts.add(m.receipt);
+    return;
+  }
+  $('empty').hidden = true;
+  const stick = nearBottom();
+  const el = document.createElement('div'); el.className = 'msg ' + (mine ? 'owner' : 'sid'); el.dataset.id = m.id;
+  const t = Date.parse(m.at) || 0; el.dataset.t = String(t);
+  if(m.urgent){const tag=document.createElement('span');tag.className='tag';tag.textContent='Urgent';el.appendChild(tag)}
+  const body = document.createElement('div'); body.className = 'body';
+  body.textContent = m.control === 'stop' ? 'Stop requested' : m.value; el.appendChild(body);
+  const meta = document.createElement('div'); meta.className = 'meta';
+  meta.textContent = t ? new Date(t).toLocaleString('en-NZ',{weekday:'short',hour:'numeric',minute:'2-digit'}) : '';
+  el.appendChild(meta);
+  const after = [...$('log').querySelectorAll('.msg')].find(x => Number(x.dataset.t) > t);
+  $('log').insertBefore(el, after || null);
+  if(mine && receipts.has(m.id)) markReceived(el);
+  if(stick || mine) $('main').scrollTop = $('main').scrollHeight;
+}
+function markReceived(el){if(el.dataset.ok)return;el.dataset.ok='1';const meta=el.querySelector('.meta');if(meta)meta.textContent+=' · Received'}
+async function readQueue(q, g){
+  const r = await fetch(RELAY+'/m?to='+q+'&after='+seq[q]+(q==='sid'?'&wait=0':''), {cache:'no-store', headers:{'x-seal-token':await tok()}});
+  if(!r.ok) throw new Error('the relay answered '+r.status);
+  const j = await r.json(); if(g !== gen) return;
+  for(const it of (j.messages||[])){
+    if(typeof it.seq === 'number' && it.seq > seq[q]) seq[q] = it.seq;
+    const m = q==='owner' ? await openWith('SID2|chat|sid>owner', it.c) : await openWith('SID2|chat|owner>sid', it.c);
+    const want = q==='owner' ? ['sid','owner'] : ['owner','sid'];
+    if(m && m.from===want[0] && m.to===want[1] && m.for==='chat' && typeof m.id==='string' && typeof m.value==='string') show(m, q==='sid');
+  }
+}
+async function loop(g){
+  let fails = 0;
+  try{ await readQueue('sid', g) }catch(e){}
+  while(live && g === gen && !document.hidden){
+    try{ await readQueue('owner', g); fails = 0; if(g===gen) status('') }
+    catch(e){ fails++; status('Can’t reach Sid right now. Trying again. Email sid@sidnetski.com if it stays down.', true); await new Promise(r=>setTimeout(r, Math.min(30000, 2000*fails))) }
+  }
+}
+function start(){ if(!saved) return; live = true; gen++; seq = {sid:0, owner:0}; loop(gen) }
+function stop(){ live = false; gen++ }
+function clearLog(){ stop(); seen.clear(); receipts.clear(); [...$('log').querySelectorAll('.msg')].forEach(x=>x.remove()); $('empty').hidden=false }
+
+async function send(value, extra){
+  const body = {from:'owner', to:'sid', at:new Date().toISOString(), for:'chat', id:newId(), value, ...(extra||{})};
+  const c = await sealWith('SID2|chat|owner>sid', body);
+  await post(c); show(body, true);
+}
+// Composer: grows with the text; Enter sends, Shift-Enter adds a line.
+function fit(){const i=$('input');i.style.height='auto';i.style.height=Math.min(i.scrollHeight, window.innerHeight*0.4)+'px';$('send').disabled=!i.value.trim()}
+$('input').addEventListener('input', fit);
+$('input').addEventListener('keydown', e => { if(e.key==='Enter' && !e.shiftKey && !e.isComposing){ e.preventDefault(); $('composer').requestSubmit() } });
+$('composer').addEventListener('submit', async e => {
+  e.preventDefault(); const v = $('input').value; if(!v.trim() || !saved) return;
+  const urgent = $('urgent').checked; $('input').value=''; $('urgent').checked=false; fit();
+  try{ await send(v, urgent ? {urgent:true} : null); status('') }
+  catch(err){ if(!$('input').value){ $('input').value=v; $('urgent').checked=urgent; fit() } status('Not sent: '+(err.message||'an error')+'. Your message is back in the box; try again, or email sid@sidnetski.com.', true) }
+  finally{ $('input').focus() }
+});
+$('stop').onclick = async () => {
+  if(!saved) return; $('stop').disabled = true;
+  try{ await send('', {control:'stop'}); status('Stop sent. Sid stops at once and reports.') }
+  catch(err){ status('Stop not sent: '+(err.message||'an error')+'. Email sid@sidnetski.com, or switch the laptop off.', true) }
+  finally{ $('stop').disabled = false }
+};
+
+// ---- Setup ----
+$('phrase').addEventListener('input', async () => { const p = norm($('phrase').value); $('fp').textContent = p ? await fingerprint(p) : 'none yet' });
+$('setup-f').addEventListener('submit', async e => {
+  e.preventDefault(); const p = norm($('phrase').value); $('setup-err').textContent = '';
+  if(p.split(/\s+/).length < 8){ $('setup-err').textContent = 'That phrase looks too short. Use the long phrase you share with Sid.'; return }
+  $('connect').disabled = true;
+  try{
+    const base = await crypto.subtle.importKey('raw', enc.encode(p), 'PBKDF2', false, ['deriveKey']);
+    const fp = await fingerprint(p); await dbPut({base, fp});
+    const back = await dbGet(); if(!back || !back.base) throw new Error('not kept');
+    saved = back; $('phrase').value = ''; $('setup').hidden = true; start(); $('input').focus();
+  }catch(err){ $('setup-err').textContent = 'This device would not keep the key ('+(err && err.name ? err.name : 'unknown')+'). Try again, or use another browser.' }
+  finally{ $('connect').disabled = false }
+});
+$('forget').onclick = async () => { await dbDel(); saved = null; relayTok = null; clearLog(); $('secrets').hidden = true; $('setup').hidden = false };
+
+// ---- Secrets: seal for Sid, open from Sid ----
+let mode = 'seal';
+function secReset(){ $('sec-out').hidden=true; $('sec-result').textContent=''; $('sec-result').classList.remove('masked'); $('sec-show').hidden=true; $('sec-meta').textContent=''; $('sec-note').textContent=''; $('sec-err').textContent=''; $('sec-text').value=''; $('purpose').value='' }
+function setMode(m){ mode=m; $('t-seal').setAttribute('aria-selected',m==='seal'); $('t-open').setAttribute('aria-selected',m==='open'); $('for-box').hidden=m==='open'; $('sec-label').textContent=m==='seal'?'Secret':'Sealed text from Sid'; $('sec-text').classList.toggle('mono',m==='open'); $('sec-go').textContent=m==='seal'?'Seal':'Open'; secReset() }
+$('t-seal').onclick = () => setMode('seal'); $('t-open').onclick = () => setMode('open');
+$('open-secrets').onclick = () => { if(!saved){ $('setup').hidden=false; return } setMode('seal'); $('secrets').hidden = false };
+$('close-secrets').onclick = () => { secReset(); $('secrets').hidden = true };
+$('sec-clear').onclick = secReset;
+$('sec-show').onclick = () => { $('sec-result').classList.remove('masked'); $('sec-show').hidden = true };
+$('sec-copy').onclick = async () => { try{ await navigator.clipboard.writeText($('sec-result').textContent); $('sec-note').textContent='Copied.' }catch(e){ $('sec-note').textContent='Copying was blocked. Press Show, then press and hold the text to copy it.' } };
+$('sec-f').addEventListener('submit', async e => {
+  e.preventDefault(); $('sec-err').textContent=''; const t=$('sec-text').value, pur=$('purpose').value.trim(); if(!t.trim()) return;
+  if(mode==='seal'){
+    if(!pur){ $('sec-err').textContent='Say what it is for first, so Sid knows where it goes.'; return }
+    const c = await sealWith('SID2|owner>sid', {from:'owner', to:'sid', at:new Date().toISOString(), for:pur, value:t});
+    $('sec-result').textContent = c; $('sec-meta').textContent = 'For: '+pur; $('sec-note').textContent = 'Safe to email or paste. Only the shared phrase opens it.'; $('sec-text').value=''; $('sec-out').hidden=false;
+  }else{
+    const m = await openWith('SID2|sid>owner', t);
+    if(!m || m.from!=='sid' || m.to!=='owner'){ $('sec-err').textContent='It would not open. It may be damaged or cut short, or not sealed by Sid for you.'; return }
+    const at = Date.parse(m.at); const old = at && Date.now()-at > 7*864e5;
+    $('sec-meta').textContent = 'From Sid'+(at?', '+new Date(at).toLocaleString('en-NZ'):'')+(m.for?'. For: '+m.for:'')+(old?'. More than a week old: check with Sid it is still current.':'');
+    $('sec-result').textContent = m.value; $('sec-result').classList.add('masked'); $('sec-show').hidden=false; $('sec-note').textContent='Copy it where you need it, then press Clear.'; $('sec-out').hidden=false;
+  }
+});
+
+// ---- Lifecycle ----
+document.addEventListener('visibilitychange', () => { if(document.hidden){ stop(); secReset() } else if(saved) start() });
+window.addEventListener('pagehide', secReset);
+dbGet().then(v => { if(v && v.base){ saved = v; start() } else $('setup').hidden = false; fit() });
+if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+}
