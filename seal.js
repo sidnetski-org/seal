@@ -1,0 +1,27 @@
+{
+const $=id=>document.getElementById(id);
+let mode='seal';
+const ITER=600000, PREFIX='SID2.', ME='owner', THEM='sid', MAXAGE=7*864e5;
+const enc=new TextEncoder(), dec=new TextDecoder();
+function b64u(bytes){let s='';for(const b of bytes)s+=String.fromCharCode(b);return btoa(s).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')}
+function unb64u(str){str=str.replace(/-/g,'+').replace(/_/g,'/');while(str.length%4)str+='=';const bin=atob(str);const out=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)out[i]=bin.charCodeAt(i);return out}
+const norm=p=>p.normalize('NFC').trim();
+async function fingerprint(p){const h=new Uint8Array(await crypto.subtle.digest('SHA-256',enc.encode('SID-check|'+p)));return Array.from(h.slice(0,4),b=>b.toString(16).padStart(2,'0')).join('').toUpperCase().replace(/(.{4})/,'$1-')}
+async function keyFrom(phrase,salt){const base=await crypto.subtle.importKey('raw',enc.encode(phrase),'PBKDF2',false,['deriveKey']);return crypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',salt,iterations:ITER},base,{name:'AES-GCM',length:256},false,['encrypt','decrypt'])}
+const aad=(from,to)=>enc.encode('SID2|'+from+'>'+to);
+async function seal(phrase,text,purpose){const salt=crypto.getRandomValues(new Uint8Array(16)),iv=crypto.getRandomValues(new Uint8Array(12));const key=await keyFrom(phrase,salt);const body=JSON.stringify({from:ME,to:THEM,at:new Date().toISOString(),for:purpose,value:text});const ct=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:aad(ME,THEM)},key,enc.encode(body)));const all=new Uint8Array(28+ct.length);all.set(salt,0);all.set(iv,16);all.set(ct,28);return PREFIX+b64u(all)}
+async function open(phrase,sealed){const t=sealed.replace(/\s+/g,'');if(!t.startsWith(PREFIX))throw new Error('This does not look like sealed text (it should start with SID2.).');let all;try{all=unb64u(t.slice(PREFIX.length))}catch(e){throw new Error('The sealed text is damaged. Was it copied in full?')}if(all.length<45)throw new Error('The sealed text is too short. Was it copied in full?');const key=await keyFrom(phrase,all.slice(0,16));let body;try{body=dec.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:all.slice(16,28),additionalData:aad(THEM,ME)},key,all.slice(28)))}catch(e){throw new Error('It would not open. The phrase is wrong, the text was changed or cut short, or it was not sealed by Sid for you (for example, one you sealed yourself).')}const m=JSON.parse(body);if(m.from!==THEM||m.to!==ME)throw new Error('This was not sealed by Sid for you. Do not trust it.');return m}
+function setMode(m){mode=m;$('t-seal').setAttribute('aria-selected',m==='seal');$('t-open').setAttribute('aria-selected',m==='open');$('for-box').hidden=m==='open';$('text-l').textContent=m==='seal'?'Secret to seal':'Sealed text from Sid';$('text').classList.toggle('mono',m==='open');$('go').textContent=m==='seal'?'Seal':'Open';$('out-h').textContent=m==='seal'?'Sealed text':'The secret';reset(false)}
+function reset(all){$('out').hidden=true;$('result').textContent='';$('result').classList.remove('masked');$('meta').textContent='';$('show').hidden=true;$('msg').textContent='';$('msg').className='msg';$('out-msg').textContent='';$('text').value='';$('purpose').value='';if(all){$('phrase').value='';$('fp').textContent='none yet'}}
+function bad(s){$('msg').textContent=s;$('msg').className='msg bad'}
+$('t-seal').onclick=()=>setMode('seal');$('t-open').onclick=()=>setMode('open');
+$('clear').onclick=()=>reset(true);
+$('phrase').addEventListener('input',async()=>{const p=norm($('phrase').value);$('fp').textContent=p?await fingerprint(p):'none yet'});
+$('show').onclick=()=>{$('result').classList.remove('masked');$('show').hidden=true};
+$('f').addEventListener('submit',async e=>{e.preventDefault();const p=norm($('phrase').value),t=$('text').value,pur=$('purpose').value.trim();$('msg').textContent='';$('msg').className='msg';if(p.split(/\s+/).length<8){bad('That phrase looks too short. Use the long sealing phrase (8 or more words) you share with Sid.');return}if(!t.trim())return;if(mode==='seal'&&!pur){bad('Say what it is for first, so Sid knows where it goes.');return}$('go').disabled=true;$('msg').textContent=mode==='seal'?'Sealing…':'Opening…';try{if(mode==='seal'){const r=await seal(p,t,pur);$('result').textContent=r;$('meta').textContent='For: '+pur;$('out-msg').textContent='Safe to email or paste: only the shared phrase opens it.';$('text').value=''}else{const m=await open(p,t);const age=Date.now()-Date.parse(m.at);$('meta').textContent='From Sid, sealed '+new Date(m.at).toLocaleString()+(m.for?' · for: '+m.for:'')+(age>MAXAGE?' · more than a week old: check with Sid it is still current':'');$('result').textContent=m.value;$('result').classList.add('masked');$('show').hidden=false;$('out-msg').textContent='Copy it where you need it, then press Clear.'}$('out').hidden=false;$('msg').textContent=''}catch(err){$('out').hidden=true;bad(err.message||'Something went wrong.')}finally{$('go').disabled=false;$('phrase').value=''}});
+$('copy').onclick=async()=>{try{await navigator.clipboard.writeText($('result').textContent);$('out-msg').textContent='Copied.'}catch(e){$('out-msg').textContent='Copy was blocked here: press Show, then press and hold the text to select and copy it.'}};
+const wipe=()=>reset(true);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)wipe()});
+window.addEventListener('pagehide',wipe);
+}
+if("serviceWorker" in navigator){navigator.serviceWorker.register("sw.js").catch(()=>{})}
