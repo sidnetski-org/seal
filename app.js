@@ -239,6 +239,9 @@ async function notifUI(){
   $('notif').hidden = !ready; $('notif').textContent = on ? 'Turn off notifications' : 'Turn on notifications';
   $('notif-ask').hidden = !ready || on || Notification.permission==='denied' || await kGet('notif') !== null;
 }
+// The owner is looking only if the window is in front and focused: on a Mac a window behind others still counts as
+// visible, which cleared the count the moment it arrived.
+function looking(){ return !document.hidden && document.hasFocus() }
 // Opening the app clears the count on its icon and the notifications already shown.
 async function seenAll(){
   try{ navigator.clearAppBadge && await navigator.clearAppBadge() }catch(e){}
@@ -247,10 +250,11 @@ async function seenAll(){
 $('notif').onclick = async () => { try{ (await kGet('notif'))==='on' && Notification.permission==='granted' ? await pushOff() : await pushOn() }catch(e){ status('Notifications could not be changed: '+(e.message||'an error'), true) } };
 $('notif-yes').onclick = async () => { try{ await pushOn() }catch(e){ status('Notifications could not be turned on: '+(e.message||'an error'), true) } };
 $('notif-no').onclick = () => { kPut('notif','off'); notifUI() };
-if(canPush) navigator.serviceWorker.addEventListener('message', e => { if(e.data==='pushed' && !document.hidden) seenAll() });
+if(canPush) navigator.serviceWorker.addEventListener('message', e => { if(e.data==='pushed' && looking()) seenAll() });
 
 // ---- Lifecycle ----
-document.addEventListener('visibilitychange', () => { if(document.hidden){ stop(); secReset() } else if(saved){ start(); seenAll() } });
+document.addEventListener('visibilitychange', () => { if(document.hidden){ stop(); secReset() } else if(saved){ start(); if(looking()) seenAll() } });
+window.addEventListener('focus', () => { if(saved) seenAll() });
 window.addEventListener('pagehide', secReset);
 dbGet(true).then(v => { if(v && v.base){ saved = v; start(); seenAll(); notifUI(); pushRefresh() } else $('setup').hidden = false; fit() },
   e => { fit(); status('This device’s storage could not be read ('+(e && (e.name||e.message) || 'unknown')+'). Close the app fully and open it again; your phrase is not lost.', true) });
