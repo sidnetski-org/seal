@@ -49,6 +49,7 @@ input:focus,textarea:focus,button:focus-visible{outline:2px solid var(--lead);ou
 .masked{filter:blur(6px);user-select:none}
 .msg{margin-top:10px;font-size:14px;color:var(--soft)}
 .msg.bad{color:var(--bad)}
+.remember{display:flex;align-items:center;gap:8px;font-weight:500;margin-top:12px}.remember input{width:20px;height:20px}.saved{margin:4px 0 10px;font-weight:600}
 .how{margin-top:28px;color:var(--soft);font-size:15px}
 </style>
 </head>
@@ -65,9 +66,17 @@ input:focus,textarea:focus,button:focus-visible{outline:2px solid var(--lead);ou
 
     <form id="f" autocomplete="on">
       <input class="vh" type="text" name="username" value="sid-sealing" autocomplete="username" readonly tabindex="-1" aria-hidden="true">
-      <label for="phrase">Sealing phrase</label>
-      <input id="phrase" name="password" type="password" autocomplete="current-password" placeholder="Fill from Passwords" required>
-      <p class="hint">Phrase check: <span class="check" id="fp">none yet</span>. It must match the check saved with "sid-sealing" in your Passwords. If it doesn't, stop: the phrase is wrong or this is not your page.</p>
+      <div id="phrase-box">
+        <label for="phrase">Sealing phrase</label>
+        <input id="phrase" name="password" type="password" autocomplete="current-password" placeholder="Paste or fill from Passwords">
+        <p class="hint">Phrase check: <span class="check" id="fp">none yet</span>. It must match the check saved with "sid-sealing" in your Passwords. If it doesn't, stop: the phrase is wrong or this is not your page.</p>
+        <label class="remember"><input type="checkbox" id="remember"> Remember on this device</label>
+        <p class="hint">Keeps a locked key on this device that can seal and open, but can never show the phrase. Anyone using this device unlocked could then open Sid's messages.</p>
+      </div>
+      <div id="saved-box" hidden>
+        <p class="saved">Phrase remembered on this device · check <span class="check" id="fp2"></span></p>
+        <button class="plain" id="forget" type="button">Forget it</button>
+      </div>
 
       <div id="for-box">
         <label for="purpose">What it is for</label>
