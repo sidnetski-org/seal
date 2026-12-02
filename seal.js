@@ -23,6 +23,10 @@ function bad(s){$('msg').textContent=s;$('msg').className='msg bad'}
 $('t-seal').onclick=()=>setMode('seal');$('t-open').onclick=()=>setMode('open');
 $('clear').onclick=()=>reset(true);
 $('phrase').addEventListener('input',async()=>{const p=norm($('phrase').value);$('fp').textContent=p?await fingerprint(p):'none yet'});
+
+async function rememberNow(){const typed=norm($('phrase').value);if(saved||!$('remember').checked)return;if(typed.split(/\s+/).length<8){$('msg').textContent='Fill in the phrase, and it will be remembered.';$('msg').className='msg';return}try{const base=await crypto.subtle.importKey('raw',enc.encode(typed),'PBKDF2',false,['deriveKey']);const fp=await fingerprint(typed);await dbPut({base,fp});const back=await dbGet();if(!back||!back.base)throw new Error('not kept');saved=back;$('phrase').value='';showSaved();$('msg').textContent='Remembered on this device.';$('msg').className='msg'}catch(e){$('remember').checked=false;bad('This device would not keep it ('+(e&&e.name?e.name:'unknown')+'). It will need filling in each time.')}}
+$('remember').addEventListener('change',rememberNow);
+$('phrase').addEventListener('change',rememberNow);
 $('forget').onclick=async()=>{await dbDel();saved=null;$('remember').checked=false;showSaved();$('fp').textContent='none yet'};
 dbGet().then(v=>{if(v&&v.base){saved=v;showSaved()}});
 $('show').onclick=()=>{$('result').classList.remove('masked');$('show').hidden=true};
