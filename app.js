@@ -42,7 +42,7 @@ const newId = () => hex(crypto.getRandomValues(new Uint8Array(16)));
 
 
 // ---- Chat key (SID3): the slow phrase step once per device, then each message opens in milliseconds ----
-const SEND3 = false; // switched on once Sid's side and the relay accept SID3
+const SEND3 = true;
 let chatKeyP = null;
 function chatKey(){ if(!chatKeyP) chatKeyP = crypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',salt:enc.encode('seal-chat-key-v1'),iterations:ITER},saved.base,{name:'AES-GCM',length:256},false,['encrypt','decrypt']); return chatKeyP }
 async function seal3(label, body){const iv=crypto.getRandomValues(new Uint8Array(12));const ct=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:enc.encode(label)},await chatKey(),enc.encode(JSON.stringify(body))));const all=new Uint8Array(12+ct.length);all.set(iv,0);all.set(ct,12);return 'SID3.'+b64u(all)}
