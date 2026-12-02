@@ -12,7 +12,15 @@ const norm = p => p.normalize('NFC').trim();
 
 // ---- The remembered key (non-extractable; the phrase itself is never stored) ----
 let saved = null; // {base, fp}
-function db(){return new Promise((res,rej)=>{const r=indexedDB.open('seal',2);r.onupgradeneeded=()=>{const d=r.result;if(!d.objectStoreNames.contains('k'))d.createObjectStore('k');if(!d.objectStoreNames.contains('chat'))d.createObjectStore('chat',{keyPath:'id'})};r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)})}
+// Opens whatever version is there (an older copy of the app may have made it), adding missing stores only.
+let dbP = null;
+function db(){
+  if(dbP) return dbP;
+  const open = v => new Promise((res,rej)=>{const r=v?indexedDB.open('seal',v):indexedDB.open('seal');r.onupgradeneeded=()=>{const d=r.result;if(!d.objectStoreNames.contains('k'))d.createObjectStore('k');if(!d.objectStoreNames.contains('chat'))d.createObjectStore('chat',{keyPath:'id'})};r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error);r.onblocked=()=>rej(new Error('blocked'))});
+  dbP = open().then(d => { if(d.objectStoreNames.contains('k') && d.objectStoreNames.contains('chat')) return d; const v=d.version+1; d.close(); return open(v) });
+  dbP.then(d => { d.onversionchange = () => { d.close(); dbP = null } }, () => { dbP = null });
+  return dbP;
+}
 // Opened chat messages are kept on this device for 90 days, so the conversation opens at once. They are as readable
 // as the remembered key already makes them; "Disconnect this device" deletes them.
 const KEEP=90*864e5;
@@ -21,7 +29,7 @@ async function chatPut(rec){try{const d=await db();d.transaction('chat','readwri
 async function chatWipe(){try{const d=await db();await new Promise(res=>{const t=d.transaction(['chat','k'],'readwrite');t.objectStore('chat').clear();t.objectStore('k').delete('seq');t.oncomplete=res;t.onerror=res})}catch(e){}}
 async function kGet(key){try{const d=await db();return await new Promise(res=>{const q=d.transaction('k').objectStore('k').get(key);q.onsuccess=()=>res(q.result||null);q.onerror=()=>res(null)})}catch(e){return null}}
 async function kPut(key,v){try{const d=await db();d.transaction('k','readwrite').objectStore('k').put(v,key)}catch(e){}}
-async function dbGet(){try{const d=await db();return await new Promise(res=>{const q=d.transaction('k').objectStore('k').get('phrase');q.onsuccess=()=>res(q.result||null);q.onerror=()=>res(null)})}catch(e){return null}}
+async function dbGet(strict){try{const d=await db();return await new Promise((res,rej)=>{const q=d.transaction('k').objectStore('k').get('phrase');q.onsuccess=()=>res(q.result||null);q.onerror=()=>strict?rej(q.error):res(null)})}catch(e){if(strict)throw e;return null}}
 async function dbPut(v){const d=await db();await new Promise((res,rej)=>{const t=d.transaction('k','readwrite');t.objectStore('k').put(v,'phrase');t.oncomplete=res;t.onerror=()=>rej(t.error)})}
 async function dbDel(){try{const d=await db();await new Promise(res=>{const t=d.transaction('k','readwrite');t.objectStore('k').delete('phrase');t.oncomplete=res;t.onerror=res})}catch(e){}}
 async function fingerprint(p){const h=new Uint8Array(await crypto.subtle.digest('SHA-256',enc.encode('SID-check|'+p)));return Array.from(h.slice(0,4),b=>b.toString(16).padStart(2,'0')).join('').toUpperCase().replace(/(.{4})/,'$1-')}
@@ -205,6 +213,7 @@ $('sec-f').addEventListener('submit', async e => {
 // ---- Lifecycle ----
 document.addEventListener('visibilitychange', () => { if(document.hidden){ stop(); secReset() } else if(saved) start() });
 window.addEventListener('pagehide', secReset);
-dbGet().then(v => { if(v && v.base){ saved = v; start() } else $('setup').hidden = false; fit() });
+dbGet(true).then(v => { if(v && v.base){ saved = v; start() } else $('setup').hidden = false; fit() },
+  e => { fit(); status('This device’s storage could not be read ('+(e && (e.name||e.message) || 'unknown')+'). Close the app fully and open it again; your phrase is not lost.', true) });
 if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 }
