@@ -245,11 +245,16 @@ textarea.field{min-height:110px;resize:vertical}
 .file img{max-width:180px;max-height:140px;border-radius:var(--radius-s);object-fit:cover;border:1px solid var(--line)}
 .msg.owner .files{justify-content:flex-end;padding:0}
 .composer.drop{outline:2px dashed var(--focus);outline-offset:2px}
+.update-bar{position:fixed;top:0;left:0;right:0;z-index:6;background:var(--accent);color:var(--accent-text);font-size:var(--size-small);padding:var(--gap-xs) var(--gap-l);text-align:center}
+.update-bar .link{color:var(--accent-text);text-decoration:underline;min-height:0}
+.updated{position:fixed;bottom:var(--gap-m);left:50%;transform:translateX(-50%);z-index:6;background:var(--surface-raised);border:1px solid var(--line);border-radius:99px;padding:var(--gap-xs) var(--gap-l);font-size:var(--size-small);color:var(--text-muted);margin:0}
 .newdot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--live-dot);margin-left:var(--gap-xs);vertical-align:middle}
 kbd{font-family:var(--mono);font-size:var(--size-small);border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;padding:0 4px;background:var(--surface-raised)}
 </style>
 </head>
 <body>
+<div class="update-bar" id="update-bar" role="status" hidden>A new version of the app is ready. <button class="link" id="update-now" type="button">Reload now</button> (it reloads by itself once nothing is half-done)</div>
+<p class="updated" id="updated" role="status" hidden></p>
 <div class="shell">
 <aside class="panel" id="panel" aria-label="Sid">
 <nav class="side" id="side" aria-label="Pages">
@@ -352,7 +357,7 @@ kbd{font-family:var(--mono);font-size:var(--size-small);border:1px solid var(--l
     <p class="hint" id="sec-note"></p>
   </div>
   <div class="row"><button class="link" id="notif" type="button" hidden>Turn on notifications</button><button class="link" id="forget" type="button">Disconnect this device</button></div>
-  <p class="hint" id="app-version">App version 45, 5 December 2026: a tidier chat.</p>
+  <p class="hint" id="app-version">App version 46, 5 December 2026: updates itself.</p>
 </div></section>
 
 <script src="app.js"></script>

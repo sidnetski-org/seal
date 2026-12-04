@@ -807,6 +807,36 @@ wide.addEventListener('change', () => placeChat(wide.matches && tab === 'chat' ?
 // On a wide screen the app opens on the chat; the pages are a tab away.
 if(wide.matches){ tab = 'chat'; placeChat('tab'); drawPanel() }
 
+// ---- Updating itself (owner, 5 December): the app checks for a new version and reloads when nothing would be lost ----
+const APP_V = 46;
+function idleForReload(){
+  return !$('input').value.trim() && !pending.length && !uploading && !othering && !noting && !settingAsk && !ideaAsk && !sending
+    && !Object.values(drafts).some(v => v && String(v).trim()) && !document.querySelector('.panel textarea:focus, .panel input:focus');
+}
+let newerV = 0;
+async function checkVersion(){
+  if(document.hidden) return;
+  try{ const r = await fetch('version.json', {cache:'no-store'}); if(!r.ok) return; const j = await r.json(); if(Number.isInteger(j.v) && j.v > APP_V) newerV = j.v }catch(e){ return }
+  if(newerV) tryReload();
+}
+function tryReload(){
+  if(!newerV) return;
+  if(idleForReload()){
+    try{ sessionStorage.setItem('restore', JSON.stringify({tab, projSel, scroll:$('main').scrollTop, fromV:APP_V})) }catch(e){}
+    navigator.serviceWorker && navigator.serviceWorker.getRegistration().then(g => g && g.update()).catch(() => {}).finally(() => location.reload());
+  } else { const b = $('update-bar'); b.hidden = false }
+}
+$('update-now').onclick = () => { try{ sessionStorage.setItem('restore', JSON.stringify({tab, projSel, scroll:$('main').scrollTop, fromV:APP_V})) }catch(e){} location.reload() };
+document.addEventListener('visibilitychange', () => { if(!document.hidden) checkVersion() });
+window.addEventListener('focus', checkVersion);
+setInterval(() => { if(newerV) tryReload(); else checkVersion() }, 180000);
+setInterval(() => { if(newerV) tryReload() }, 15000);
+// After an update: back to the same page, and one quiet line saying so.
+try{ const r = JSON.parse(sessionStorage.getItem('restore') || 'null'); sessionStorage.removeItem('restore');
+  if(r){ if(['chat','projects','usage','settings','ideas'].includes(r.tab)){ tab = r.tab; projSel = r.projSel || 'overview'; placeChat(tab === 'chat' ? 'tab' : 'home'); drawPanel() }
+    if(r.fromV && r.fromV < APP_V){ const n = $('updated'); n.textContent = 'Updated to version ' + APP_V + '.'; n.hidden = false; setTimeout(() => { n.hidden = true }, 8000) } } }catch(e){}
+setTimeout(checkVersion, 5000);
+
 // ---- Setup ----
 $('phrase').addEventListener('input', async () => { const p = norm($('phrase').value); $('fp').textContent = p ? await fingerprint(p) : 'none yet' });
 $('setup-f').addEventListener('submit', async e => {
