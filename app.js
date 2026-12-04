@@ -605,7 +605,7 @@ function drawSettings(root){
   const dev = el('div', 'pcard'); dev.append(el('h3', '', 'This device'));
   if(canPush){ const on = Notification.permission === 'granted' && notifOn; dev.append(el('p', '', 'Notifications: ' + (on ? 'on' : 'off')), (() => { const r = el('div', 'prow'); r.append(btn(on ? 'Turn off notifications' : 'Turn on notifications', 'sm', async () => { try{ on ? await pushOff() : await pushOn() }catch(e){ note('Notifications could not be changed: ' + (e.message || 'an error'), true) } notifOn = (await kGet('notif')) === 'on'; lastSig = ''; drawPanel() })); return r })()) }
   else dev.append(el('p', 'muted', 'This browser cannot show notifications. On an iPhone, open Sid from the home screen.'));
-  if(wide.matches){ const k = el('p', 'small'); k.append('Keyboard: '); const kb = el('kbd', '', MAC ? '⌘K' : 'Ctrl K'); k.append(kb, ' opens or closes the chat over any page; '); k.append(el('kbd', '', 'Esc'), ' closes it.'); dev.append(k) }
+  if(wide.matches){ const k = el('p', 'small'); k.append('Keyboard: '); const kb = el('kbd', '', MAC ? '⌘K' : 'Ctrl K'); k.append(kb, ' switches to the chat, and back to where you were.'); dev.append(k) }
   dev.append(el('p', 'small muted', $('app-version') ? $('app-version').textContent : ''));
   root.append(dev);
 }
@@ -648,7 +648,7 @@ function drawPanel(tick){
     if(tab === 'usage') drawUsage(root); else if(tab === 'ideas') drawIdeas(root); else if(tab === 'projects') drawProjects(root); else drawSettings(root);
   }catch(e){ lastSig = ''; try{ $('pv-'+tab).textContent = 'This view could not be drawn. The chat still works; tell Sid.' }catch(x){} }
 }
-for(const t of ['chat','projects','usage','ideas','settings']) $('pt-'+t).onclick = () => { if(chatPlace === 'pop') placeChat('home'); tab = t; placeChat(t === 'chat' ? 'tab' : 'home'); if(t === 'projects') projSel = 'overview'; othering = noting = null; note(''); drawPanel() };
+for(const t of ['chat','projects','usage','ideas','settings']) $('pt-'+t).onclick = () => { if(t === 'chat' && tab !== 'chat') beforeChat = {tab, projSel}; tab = t; placeChat(t === 'chat' ? 'tab' : 'home'); if(t === 'projects') projSel = 'overview'; othering = noting = null; note(''); drawPanel() };
 $('panel-open').onclick = () => { $('panel').classList.add('open'); drawPanel(); $('pt-'+tab).focus() };
 $('panel-close').onclick = () => { $('panel').classList.remove('open'); $('panel-open').focus() };
 // Times so far and "updated" move on by themselves, unless the owner is typing in the panel.
@@ -661,24 +661,26 @@ const wide = window.matchMedia('(min-width:1000px)');
 const chatEl = document.querySelector('.shell > .app'), chatHome = chatEl.parentElement;
 let chatPlace = 'home', chatUnread = false;
 const MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
-document.querySelectorAll('#kbd, .kbd2').forEach(k => { k.textContent = MAC ? '⌘K' : 'Ctrl K' });
 // The chat opens at the newest message: scrolled once it is on screen and laid out, not while still hidden.
 function toBottom(){ requestAnimationFrame(() => requestAnimationFrame(() => { $('main').scrollTop = $('main').scrollHeight })) }
 function placeChat(where){
   if(!wide.matches) where = 'home';
-  const target = where === 'tab' ? $('pv-chat') : where === 'pop' ? $('chat-pop-host') : chatHome;
+  const target = where === 'tab' ? $('pv-chat') : chatHome;
   if(chatEl.parentElement !== target) target.appendChild(chatEl);
-  chatPlace = where; $('chat-pop').hidden = where !== 'pop';
+  chatPlace = where;
   if(where !== 'home'){ chatUnread = false; markChatDot(); toBottom(); setTimeout(() => $('input').focus(), 0) }
 }
 function chatVisible(){ return !wide.matches || chatPlace !== 'home' }
-function markChatDot(){ $('chat-dot').className = chatUnread ? 'newdot' : ''; $('chat-pop-open').classList.toggle('primary', chatUnread) }
-function togglePop(){ if(chatPlace === 'tab') return; placeChat(chatPlace === 'pop' ? 'home' : 'pop'); if(chatPlace === 'home') $('chat-pop-open').focus() }
-$('chat-pop-open').onclick = togglePop;
-$('chat-pop-close').onclick = () => { placeChat('home'); $('chat-pop-open').focus() };
+function markChatDot(){ $('chat-dot').className = chatUnread ? 'newdot' : '' }
+// Cmd-K / Ctrl-K switches to the Chat tab; pressed again, back to the tab the owner was on (owner, 5 December).
+let beforeChat = null;
+function toggleChat(){
+  if(tab === 'chat'){ const b = beforeChat || {tab:'projects', projSel:'overview'}; tab = b.tab; projSel = b.projSel; placeChat('home') }
+  else { beforeChat = {tab, projSel}; tab = 'chat'; placeChat('tab') }
+  othering = noting = null; note(''); lastSig = ''; drawPanel();
+}
 document.addEventListener('keydown', e => {
-  if((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k' && wide.matches){ e.preventDefault(); togglePop() }
-  else if(e.key === 'Escape' && chatPlace === 'pop'){ e.preventDefault(); placeChat('home'); $('chat-pop-open').focus() }
+  if((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k' && wide.matches){ e.preventDefault(); toggleChat() }
 });
 wide.addEventListener('change', () => placeChat(wide.matches && tab === 'chat' ? 'tab' : 'home'));
 // On a wide screen the app opens on the chat; the pages are a tab away.
