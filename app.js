@@ -171,7 +171,7 @@ async function restore(){
   for(const r of all) if(r.ok){ const el=$('log').querySelector('[data-id="'+CSS.escape(r.id)+'"]'); if(el) markReceived(el) }
   const st = await kGet('state'); if(st && st.at) show({id:'state-'+st.at, from:'sid', at:st.at, value:'', status:st.status, doing:st.doing, since:st.since, step:st.step, light:st.light}, false, true);
   try{
-    for(const k of Object.keys(snaps)){ const v = await kGet('snap-'+k); if(v && !snaps[k] && Array.isArray(v.items)) snaps[k] = {at:Number(v.at)||0, updated:v.updated, ...clean(k, v.items, v)} }
+    for(const k of Object.keys(snaps)){ const v = await kGet('snap-'+k); if(v && !snaps[k] && Array.isArray(v.items)) snaps[k] = {at:Number(v.at)||0, updated:v.updated, ...clean(k, v.items, v), settings:k === 'settings' ? cleanSettings(v.settings) : null} }
     const a = await kGet('answered'); if(a && typeof a === 'object') for(const id of Object.keys(a)) if(a[id] && typeof a[id].v === 'string' && !answered[id]) answered[id] = {v:a[id].v, choice:String(a[id].choice), note:str(a[id].note, 2000), at:Number(a[id].at) || 0, confirmed:a[id].confirmed === true};
     const pp = await kGet('partial'); if(pp && typeof pp === 'object') for(const key of Object.keys(pp)) if(!partial[key]) partial[key] = pp[key];
   }catch(e){}
@@ -210,7 +210,7 @@ $('stop').onclick = async () => {
 // ---- The panel: Decide, Work and Ideas (ai-laptop docs/owner-loop.md) ----
 // Sid sends each as a sealed snapshot that replaces the last one; nothing here is kept in the conversation. The
 // owner's answers and ideas go back as sealed owner messages. Everything is drawn as text, never as markup.
-const snaps = {cards:null, work:null, ideas:null}, partial = Object.create(null), answered = Object.create(null);
+const snaps = {cards:null, work:null, ideas:null, settings:null}, partial = Object.create(null), answered = Object.create(null);
 let tab = 'decide', again = Object.create(null), othering = null, noting = null, focusNext = false, sending = false, lastSig = '';
 // What the owner has typed in the panel survives a redraw (a new snapshot can arrive mid-sentence).
 const drafts = Object.create(null);
@@ -250,6 +250,14 @@ function clean(k, items, first){
   }
   return out;
 }
+// Sid's current settings, as it holds them: the app shows these, and changes go back as owner messages.
+const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
+function cleanSettings(x){
+  if(!isObj(x)) return null;
+  const times = a => Array.isArray(a) ? a.filter(t => typeof t === 'string' && HHMM.test(t)).slice(0, 6) : [];
+  return {checkins:times(x.checkins), quiet:isObj(x.quiet) && HHMM.test(x.quiet.from) && HHMM.test(x.quiet.to) ? {from:x.quiet.from, to:x.quiet.to} : null,
+    usage_stop:Number.isFinite(x.usage_stop) ? x.usage_stop : null, topup:str(x.topup, 40)};
+}
 function takeSnapshot(m){
   const k = m.snapshot; if(!(k in snaps) || typeof m.snap !== 'string') return;
   const at = Date.parse(m.at) || 0; if((snaps[k] && at < snaps[k].at) || at > Date.now() + 300000) return;   // never older than what is shown, never from the future
@@ -257,12 +265,12 @@ function takeSnapshot(m){
   if(!Number.isInteger(parts) || parts < 1 || parts > 20 || !Number.isInteger(part) || part < 1 || part > parts) return;
   const key = k + '|' + m.snap.slice(0, 64); let p = partial[key];
   if(!p || p.parts !== parts) p = partial[key] = {k, parts, at, got:{}};
-  p.got[part] = {items:Array.isArray(m.items) ? m.items : [], updated:m.updated, next:m.next, done:m.done};
+  p.got[part] = {items:Array.isArray(m.items) ? m.items : [], updated:m.updated, next:m.next, done:m.done, settings:m.settings};
   let whole = true; for(let i = 1; i <= parts; i++) if(!p.got[i]) whole = false;
   if(!whole){ const keys = Object.keys(partial).filter(x => partial[x].k === k).sort((a, b) => partial[a].at - partial[b].at); while(keys.length > 3) delete partial[keys.shift()]; kPut('partial', partial); return }   // keep the old one until every part is here
   const items = []; for(let i = 1; i <= parts; i++) items.push(...p.got[i].items);
   let c; try{ c = clean(k, items, p.got[1]) }catch(e){ delete partial[key]; return }
-  snaps[k] = {at, updated:str(p.got[1].updated, 40) || m.at, ...c};
+  snaps[k] = {at, updated:str(p.got[1].updated, 40) || m.at, ...c, settings:k === 'settings' ? cleanSettings(p.got[1].settings) : null};
   for(const x of Object.keys(partial)) if(partial[x].k === k && partial[x].at <= at) delete partial[x];
   kPut('partial', partial); kPut('snap-'+k, snaps[k]);
   if(k === 'cards'){ const live = new Set(c.items.map(x => x.id + '|' + x.v)); for(const id of Object.keys(answered)) if(!live.has(id + '|' + answered[id].v)) delete answered[id]; kPut('answered', answered) }
@@ -390,25 +398,59 @@ function drawIdeas(root){
     root.append(card);
   });
 }
+const clock = t => { const [h, m] = t.split(':').map(Number); return new Date(2000, 0, 1, h, m).toLocaleTimeString('en-NZ', {hour:'numeric', minute:'2-digit'}) };
+function drawSettings(root){
+  const st = snaps.settings && snaps.settings.settings, card = el('div', 'pcard');
+  card.append(el('h3', '', 'Check-in times'), el('p', 'small muted', 'One notification at each, only if a decision is waiting. The first is the morning list. Up to six times; none between 10 pm and 7 am.'));
+  const now = st && st.checkins.length ? st.checkins : null;
+  card.append(el('p', '', now ? 'Now: ' + now.map(clock).join(', ') : 'Sid has not sent its current times yet. The starting times are 7:00 am, 12:30 pm and 6:00 pm.'));
+  const box = el('div', 'times'), start = (drafts['checkins'] || (now || ['07:00','12:30','18:00']).join(',')).split(',').filter(Boolean);
+  const inputs = [];
+  const sync = () => { drafts['checkins'] = inputs.map(i => i.value).filter(Boolean).join(',') };
+  const addInput = v => { const i = el('input', 'field'); i.type = 'time'; i.value = v; i.setAttribute('aria-label', 'Check-in time'); i.addEventListener('input', sync); inputs.push(i); box.append(i) };
+  start.forEach(addInput);
+  const row = el('div', 'prow');
+  row.append(btn('Add a time', 'sm', () => { if(inputs.length < 6){ addInput('15:00'); sync() } }), btn('Remove the last', 'sm', () => { if(inputs.length > 1){ inputs.pop().remove(); sync() } }));
+  row.append(btn('Save', 'primary sm', async () => {
+    const times = [...new Set(inputs.map(i => i.value).filter(Boolean))].sort();
+    if(!times.length || !times.every(t => HHMM.test(t))){ note('Each time needs hours and minutes.', true); return }
+    if(times.some(t => Number(t.slice(0, 2)) >= 22 || Number(t.slice(0, 2)) < 7)){ note('Check-ins between 10 pm and 7 am would not notify you. Choose times between 7 am and 10 pm.', true); return }
+    if(await act({control:'checkins', times}, 'Sent. Sid sets the new times and confirms in the chat.')){ delete drafts['checkins'] }
+  }));
+  card.append(box, row); root.append(card);
+  const other = el('div', 'pcard'); other.append(el('h3', '', 'Also set on the laptop'));
+  const line = (label, value) => { const d = el('div', 'setting'); d.append(el('span', '', label), el('span', 'muted', value)); other.append(d) };
+  line('Quiet hours (only an emergency notifies you)', st && st.quiet ? clock(st.quiet.from) + ' to ' + clock(st.quiet.to) : '10:00 pm to 7:00 am');
+  line('Claude usage Sid may use each week', st && st.usage_stop !== null ? 'up to ' + st.usage_stop + '% of the account' : 'up to 95% of the account');
+  line('Weekly top-up Sid plans around', st && st.topup ? st.topup : 'NZ$30');
+  other.append(el('p', 'small muted', 'To change these, tell Sid in the chat. They become editable here next.'));
+  root.append(other);
+  const dev = el('div', 'pcard'); dev.append(el('h3', '', 'This device'));
+  if(canPush){ const on = Notification.permission === 'granted' && notifOn; dev.append(el('p', '', 'Notifications: ' + (on ? 'on' : 'off')), (() => { const r = el('div', 'prow'); r.append(btn(on ? 'Turn off notifications' : 'Turn on notifications', 'sm', async () => { try{ on ? await pushOff() : await pushOn() }catch(e){ note('Notifications could not be changed: ' + (e.message || 'an error'), true) } notifOn = (await kGet('notif')) === 'on'; lastSig = ''; drawPanel() })); return r })()) }
+  else dev.append(el('p', 'muted', 'This browser cannot show notifications. On an iPhone, open Sid from the home screen.'));
+  dev.append(el('p', 'small muted', $('app-version') ? $('app-version').textContent : ''));
+  root.append(dev);
+}
+let notifOn = false; kGet('notif').then(v => { notifOn = v === 'on' });
 function drawPanel(tick){
   try{
     const waiting = snaps.cards ? snaps.cards.items.filter(c => !(answered[c.id] && answered[c.id].v === c.v && answered[c.id].confirmed)).length : 0;
     const running = snaps.work ? snaps.work.items.length : 0;
     $('pn-decide').textContent = waiting ? String(waiting) : ''; $('pn-decide').className = 'n' + (waiting ? ' hot' : '');
     $('pn-work').textContent = running ? running + ' running' : '';
-    $('panel-open').textContent = (waiting ? waiting + ' waiting on you' : 'Decide') + ' · ' + (running ? running + ' running' : 'Work') + ' · Ideas';
-    for(const t of ['decide','work','ideas']){ $('pt-'+t).setAttribute('aria-selected', String(t === tab)); $('pv-'+t).hidden = t !== tab }
-    const src = tab === 'decide' ? snaps.cards : tab === 'work' ? snaps.work : snaps.ideas, when = src && (Date.parse(src.updated) || src.at);
+    $('panel-open').textContent = (waiting ? waiting + ' waiting on you' : 'Decide') + ' · ' + (running ? running + ' running' : 'Work') + ' · Ideas · Settings';
+    for(const t of ['decide','work','ideas','settings']){ $('pt-'+t).setAttribute('aria-selected', String(t === tab)); $('pv-'+t).hidden = t !== tab }
+    const src = tab === 'decide' ? snaps.cards : tab === 'work' ? snaps.work : tab === 'ideas' ? snaps.ideas : snaps.settings, when = src && (Date.parse(src.updated) || src.at);
     $('panel-sub').textContent = when ? 'Updated ' + ago(when) : '';
     // Rebuilt only when what it shows has changed, so buttons never move for no reason. The Work tab has no
     // answers to give, so its times may tick.
-    const sig = JSON.stringify([tab, src, tab === 'decide' ? [answered, again, othering] : tab === 'ideas' ? noting : tick ? Math.floor(Date.now() / 30000) : 0]);
+    const sig = JSON.stringify([tab, src, tab === 'decide' ? [answered, again, othering] : tab === 'ideas' ? noting : tab === 'settings' ? [notifOn, typeof Notification === 'undefined' ? '' : Notification.permission, drafts['checkins']] : tick ? Math.floor(Date.now() / 30000) : 0]);
     if(sig === lastSig) return; lastSig = sig;
     const root = $('pv-'+tab); root.textContent = '';
-    if(tab === 'decide') drawDecide(root); else if(tab === 'work') drawWork(root); else drawIdeas(root);
+    if(tab === 'decide') drawDecide(root); else if(tab === 'work') drawWork(root); else if(tab === 'ideas') drawIdeas(root); else drawSettings(root);
   }catch(e){ lastSig = ''; try{ $('pv-'+tab).textContent = 'This view could not be drawn. The chat still works; tell Sid.' }catch(x){} }
 }
-for(const t of ['decide','work','ideas']) $('pt-'+t).onclick = () => { tab = t; othering = noting = null; note(''); drawPanel() };
+for(const t of ['decide','work','ideas','settings']) $('pt-'+t).onclick = () => { tab = t; othering = noting = null; note(''); drawPanel() };
 $('panel-open').onclick = () => { $('panel').classList.add('open'); drawPanel(); $('pt-'+tab).focus() };
 $('panel-close').onclick = () => { $('panel').classList.remove('open'); $('panel-open').focus() };
 // Times so far and "updated" move on by themselves, unless the owner is typing in the panel.
