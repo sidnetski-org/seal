@@ -312,6 +312,8 @@ for(const t of [$('composer'), $('log')]){
   t.addEventListener('dragleave', () => $('composer').classList.remove('drop'));
   t.addEventListener('drop', e => { $('composer').classList.remove('drop'); if(e.dataTransfer && e.dataTransfer.files.length && sidCaps.includes('files1')){ e.preventDefault(); addFiles([...e.dataTransfer.files]) } });
 }
+$('side-stop').onclick = () => $('stop').click();
+$('side-secrets').onclick = () => { closeSide(); $('open-secrets').click() };
 $('stop').onclick = async () => {
   if(!saved) return; $('stop').disabled = true;
   try{ await send('', {control:'stop'}); status('Stop sent. Sid stops at once and reports.') }
@@ -808,7 +810,7 @@ wide.addEventListener('change', () => placeChat(wide.matches && tab === 'chat' ?
 if(wide.matches){ tab = 'chat'; placeChat('tab'); drawPanel() }
 
 // ---- Updating itself (owner, 5 December): the app checks for a new version and reloads when nothing would be lost ----
-const APP_V = 46;
+const APP_V = 47;
 function idleForReload(){
   return !$('input').value.trim() && !pending.length && !uploading && !othering && !noting && !settingAsk && !ideaAsk && !sending
     && !Object.values(drafts).some(v => v && String(v).trim()) && !document.querySelector('.panel textarea:focus, .panel input:focus');
