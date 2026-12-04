@@ -73,6 +73,7 @@ function drawState(){
 function lower(t){ return t && /^[A-Z][a-z]/.test(t) ? t[0].toLowerCase() + t.slice(1) : t }
 setInterval(drawState, 30000);
 const LIGHTS = ['idle','busy','bg','worker','waiting','stopped'];
+const QUIET = ['answer','confirm','idea','checkins'];
 let seq = {sid:0, owner:0}, live = false, gen = 0;
 // Errors stay until dismissed, with the time, so they can be read and screenshotted; other notes may be replaced.
 let pinned = false;
@@ -94,6 +95,8 @@ function show(m, mine, restored){
   if(mine && !m.shown) m.shown = shownFor(m);
   if(mine && m.control === 'answer' && typeof m.card === 'string' && typeof m.v === 'string' && typeof m.choice === 'string'){ answered[m.card] = {v:m.v, choice:m.choice, note:str(m.note, 2000), at:Date.parse(m.at) || Date.now()}; if(!restored_){ kPut('answered', answered); drawPanel() } }
   if(mine && m.control === 'confirm'){ for(const it of (Array.isArray(m.items) ? m.items : [m])) if(isObj(it) && typeof it.card === 'string' && answered[it.card] && answered[it.card].v === it.v) answered[it.card].confirmed = true; if(!restored_){ kPut('answered', answered); drawPanel() } }
+  // Answers, confirmations and idea changes update the panel; they are not part of the conversation (owner, 5 Dec).
+  if(mine && QUIET.includes(m.control)) return;
   const statusOnly = !mine && m.value === '' && m.status && typeof m.receipt !== 'string';
   if(!restored && !statusOnly) chatPut({id:m.id, mine:!!mine, at:m.at, value:m.value, urgent:!!m.urgent, control:m.control||null, receipt:typeof m.receipt==='string'?m.receipt:null, status:m.status||null, doing:typeof m.doing==='string'?m.doing:null, eta:m.eta===undefined?null:m.eta, since:typeof m.since==='string'?m.since:null, shown:m.shown||null, ok:false});
   if(!mine && (m.status === 'idle' || m.status === 'busy')){
@@ -164,7 +167,7 @@ async function restore(){
   if(restored) return; restored = true;
   const all = (await chatAll()).filter(r => Date.now() - (Date.parse(r.at)||0) < KEEP);
   all.sort((a,b) => (Date.parse(a.at)||0) - (Date.parse(b.at)||0));
-  for(const r of all) show({id:r.id, at:r.at, value:r.value, urgent:r.urgent, control:r.control, receipt:r.receipt||undefined, status:r.status||undefined, doing:r.doing||undefined, eta:r.eta===null?undefined:r.eta, since:r.since||undefined, shown:r.shown||undefined}, r.mine, true);
+  for(const r of all) if(!(r.mine && QUIET.includes(r.control))) show({id:r.id, at:r.at, value:r.value, urgent:r.urgent, control:r.control, receipt:r.receipt||undefined, status:r.status||undefined, doing:r.doing||undefined, eta:r.eta===null?undefined:r.eta, since:r.since||undefined, shown:r.shown||undefined}, r.mine, true);
   for(const r of all) if(r.ok){ const el=$('log').querySelector('[data-id="'+CSS.escape(r.id)+'"]'); if(el) markReceived(el) }
   const st = await kGet('state'); if(st && st.at) show({id:'state-'+st.at, from:'sid', at:st.at, value:'', status:st.status, doing:st.doing, since:st.since, step:st.step, light:st.light}, false, true);
   try{
@@ -181,7 +184,8 @@ function stop(){ live = false; gen++ }
 function clearLog(){ stop(); seen.clear(); receipts.clear(); [...$('log').querySelectorAll('.msg')].forEach(x=>x.remove()); $('empty').hidden=false }
 
 async function send(value, extra, shown){
-  const body = {from:'owner', to:'sid', at:new Date().toISOString(), for:'chat', id:newId(), value, ...(extra||{})};
+  // The envelope's own fields come last, so nothing in `extra` can replace the message's id or direction.
+  const body = {...(extra||{}), from:'owner', to:'sid', at:new Date().toISOString(), for:'chat', id:newId(), value};
   const c = SEND3 ? await seal3('SID3|chat|owner>sid', body) : await sealWith('SID2|chat|owner>sid', body);
   await post(c); show(shown ? {...body, shown} : body, true);
 }
@@ -375,7 +379,7 @@ function drawIdeas(root){
     it.comments.forEach(c => card.append(el('p', 'small', (c.who === 'owner' ? 'You: ' : c.who === 'sid' ? 'Sid: ' : 'A chat: ') + str(c && c.text, 600))));
     if(noting === it.id){
       const ta = el('textarea', 'field'); ta.maxLength = 1000; ta.placeholder = 'Your comment'; keep(ta, 'note-'+it.id);
-      const r = el('div', 'prow'); r.append(btn('Send', 'primary sm', async () => { const v = ta.value.trim(); if(!v){ ta.focus(); return } if(await act({control:'idea', op:'comment', id:it.id, text:v}, 'Comment sent.')){ drafts['note-'+it.id] = ''; noting = null; drawPanel() } }), btn('Cancel', 'sm', () => { noting = null; drawPanel() }));
+      const r = el('div', 'prow'); r.append(btn('Send', 'primary sm', async () => { const v = ta.value.trim(); if(!v){ ta.focus(); return } if(await act({control:'idea', op:'comment', idea:it.id, text:v}, 'Comment sent. It shows under the idea in a moment.')){ drafts['note-'+it.id] = ''; noting = null; drawPanel() } }), btn('Cancel', 'sm', () => { noting = null; drawPanel() }));
       card.append(ta, r); if(focusNext){ focusNext = false; setTimeout(() => ta.focus(), 0) }
     } else {
       const r = el('div', 'prow'), ids = list.map(x => x.id);
