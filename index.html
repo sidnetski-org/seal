@@ -137,8 +137,10 @@ textarea.field{min-height:110px;resize:vertical}
 .seg[role=tablist]{flex-wrap:nowrap;max-width:100%;min-width:0}
 .seg[role=tablist]>button{flex:0 0 auto;white-space:nowrap}
 /* The project tabs scroll sideways; Chat stays at the left and the rest at the right (owner, 5 Dec). */
-.ptabs{display:flex;gap:var(--gap-xs);flex:1 1 auto;min-width:0;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:thin;scroll-snap-type:x proximity}
+.ptabs{display:flex;gap:var(--gap-xs);flex:1 1 auto;min-width:0;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;scroll-snap-type:x proximity}
 .ptabs:empty{flex:0 0 0}
+.ptabs::-webkit-scrollbar{display:none}
+.ptabs.dragging{cursor:grabbing}
 .ptabs.more-right{-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 32px),transparent);mask-image:linear-gradient(to right,#000 calc(100% - 32px),transparent)}
 .ptabs.more-left.more-right{-webkit-mask-image:linear-gradient(to right,transparent,#000 32px,#000 calc(100% - 32px),transparent);mask-image:linear-gradient(to right,transparent,#000 32px,#000 calc(100% - 32px),transparent)}
 .ptabs.more-left:not(.more-right){-webkit-mask-image:linear-gradient(to right,transparent,#000 32px);mask-image:linear-gradient(to right,transparent,#000 32px)}
@@ -302,7 +304,7 @@ kbd{font-family:var(--mono);font-size:var(--size-small);border:1px solid var(--l
     <p class="hint" id="sec-note"></p>
   </div>
   <div class="row"><button class="link" id="notif" type="button" hidden>Turn on notifications</button><button class="link" id="forget" type="button">Disconnect this device</button></div>
-  <p class="hint" id="app-version">App version 40, 5 December 2026: the project tabs scroll sideways.</p>
+  <p class="hint" id="app-version">App version 41, 5 December 2026: no scrollbar on the project tabs.</p>
 </div></section>
 
 <script src="app.js"></script>

@@ -620,6 +620,16 @@ async function askMissing(){
 // A soft fade at an edge shows there are more project tabs to scroll to.
 function edges(){ const b = $('ptabs'); b.classList.toggle('more-left', b.scrollLeft > 2); b.classList.toggle('more-right', b.scrollLeft + b.clientWidth < b.scrollWidth - 2) }
 $('ptabs').addEventListener('scroll', edges, {passive:true}); window.addEventListener('resize', edges);
+// With no scrollbar, the strip still scrolls by trackpad and touch, by an ordinary mouse wheel, and by dragging
+// with a mouse; a drag never counts as a click on a tab.
+{ const b = $('ptabs'); let x0 = 0, s0 = 0, moved = false, down = false;
+  b.addEventListener('wheel', e => { if(Math.abs(e.deltaY) > Math.abs(e.deltaX) && b.scrollWidth > b.clientWidth){ e.preventDefault(); b.scrollLeft += e.deltaY } }, {passive:false});
+  b.addEventListener('pointerdown', e => { if(e.pointerType !== 'mouse' || e.button !== 0) return; down = true; moved = false; x0 = e.clientX; s0 = b.scrollLeft });
+  b.addEventListener('pointermove', e => { if(!down) return; const d = e.clientX - x0; if(!moved && Math.abs(d) > 5){ moved = true; b.classList.add('dragging'); b.setPointerCapture(e.pointerId) } if(moved) b.scrollLeft = s0 - d });
+  const end = () => { down = false; b.classList.remove('dragging') };
+  b.addEventListener('pointerup', end); b.addEventListener('pointercancel', end);
+  b.addEventListener('click', e => { if(moved){ e.preventDefault(); e.stopPropagation(); moved = false } }, true);
+}
 function projectTabs(){
   const box = $('ptabs'), rows = snaps.projects ? snaps.projects.items : [], keep = box.scrollLeft;
   box.textContent = '';
