@@ -415,7 +415,7 @@ function drawSettings(root){
     const times = [...new Set(inputs.map(i => i.value).filter(Boolean))].sort();
     if(!times.length || !times.every(t => HHMM.test(t))){ note('Each time needs hours and minutes.', true); return }
     if(times.some(t => Number(t.slice(0, 2)) >= 22 || Number(t.slice(0, 2)) < 7)){ note('Check-ins between 10 pm and 7 am would not notify you. Choose times between 7 am and 10 pm.', true); return }
-    if(await act({control:'checkins', times}, 'Sent. Sid sets the new times and confirms in the chat.')){ delete drafts['checkins'] }
+    if(await act({control:'checkins', times}, 'Sent. The new times show here within a few seconds.')){ delete drafts['checkins'] }
   }));
   card.append(box, row); root.append(card);
   // Quiet hours change at once. The usage stop and the top-up are standing rules about resources, so a change is a
@@ -428,7 +428,7 @@ function drawSettings(root){
   qf.onchange = () => { drafts['quiet-from'] = qf.value }; qt.onchange = () => { drafts['quiet-to'] = qt.value };
   const qr = el('div', 'times'); qr.append(el('span', '', 'From'), qf, el('span', '', 'to'), qt);
   const qb = el('div', 'prow'); qb.append(btn('Save', 'primary sm', async () => { if(qf.value === qt.value){ note('From and to must differ.', true); return }
-    if(await act({control:'quiet', start:qf.value, end:qt.value}, 'Sent. Sid sets the quiet hours and confirms in the chat.')){ delete drafts['quiet-from']; delete drafts['quiet-to'] } }));
+    if(await act({control:'quiet', start:qf.value, end:qt.value}, 'Sent. The new quiet hours show here within a few seconds.')){ delete drafts['quiet-from']; delete drafts['quiet-to'] } }));
   q.append(qr, qb); root.append(q);
   const r = el('div', 'pcard'); r.append(el('h3', '', 'Resources'), el('p', 'small muted', 'A change here is a proposal: Sid raises it as a decision for you to confirm in Decide.'));
   const us = el('input', 'field'); us.type = 'number'; us.min = '50'; us.max = '98'; us.step = '1'; us.value = drafts['usage'] || (st && st.usage_stop !== null ? String(st.usage_stop) : ''); us.setAttribute('aria-label', 'Usage stop, per cent'); us.style.width = '6em'; us.oninput = () => { drafts['usage'] = us.value };
