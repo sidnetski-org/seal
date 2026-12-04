@@ -229,7 +229,7 @@ function clean(k, items, first){
       for(const o of it.options){ if(!isObj(o) || typeof o.label !== 'string') continue; const l = o.label.trim().slice(0, 200); if(!l || l.toLowerCase() === 'other' || labels.has(l)) continue; labels.add(l); options.push({label:l, for:str(o.for), against:str(o.against)}) }
       if(options.length < 2) continue;
       out.items.push({id:it.id.slice(0, 64), v:it.v.slice(0, 64), kind:str(it.kind, 30), door:it.door === 'two-way' ? 'two-way' : 'one-way', undo:str(it.undo, 300), rec:labels.has(str(it.rec, 200).trim()) ? str(it.rec, 200).trim() : '', question:it.question.slice(0, 600), options, cost_of_waiting:str(it.cost_of_waiting, 300),
-        answered:isObj(it.answered) && typeof it.answered.choice === 'string' ? {choice:it.answered.choice.slice(0, 200), note:str(it.answered.note, 2000), at:Date.parse(it.answered.at) || 0} : null});
+        answered:isObj(it.answered) && typeof it.answered.choice === 'string' ? {choice:it.answered.choice.slice(0, 200), note:str(it.answered.note, 2000), at:Date.parse(it.answered.at) || 0, answer:str(it.answered.answer, 64)} : null});
     } else if(k === 'work'){
       if(typeof it.title !== 'string') continue;
       out.items.push({title:it.title.slice(0, 200), kind:['sid','helper','job'].includes(it.kind) ? it.kind : 'sid', since:str(it.since, 40), updated:str(it.updated, 40), stalled:it.stalled === true,
@@ -284,7 +284,7 @@ function drawDecide(root){
   if(!snaps.cards){ root.append(el('p', 'muted', 'Decisions Sid needs from you will show here.')); return }
   if(!cards.length){ root.append(el('p', 'muted', 'Nothing is waiting on you.')); return }
   const ready = cards.filter(c => c.answered && !again[c.id] && !(answered[c.id] && answered[c.id].v === c.v && (answered[c.id].confirmed || answered[c.id].at > c.answered.at)));
-  if(ready.length > 1){ const row = el('div', 'prow'); row.append(el('span', '', ready.length + ' answered, not confirmed.'), btn('Confirm all ' + ready.length, 'primary', () => confirmCards(ready.map(c => ({c, choice:c.answered.choice}))))); root.append(row) }
+  if(ready.length > 1){ const row = el('div', 'prow'); row.append(el('span', '', ready.length + ' answered, not confirmed.'), btn('Confirm all ' + ready.length, 'primary', () => confirmCards(ready.map(c => ({c, choice:c.answered.choice, answer:c.answered.answer}))))); root.append(row) }
   for(const c of cards){
     const card = el('div', 'pcard'), oneWay = c.door !== 'two-way';
     const head = el('div', 'prow spread'); head.append(el('h3', '', str(c.question)));
@@ -306,7 +306,7 @@ function drawDecide(root){
     if(mine && mine.confirmed){ card.append(el('p', '', 'Confirmed: ' + words(mine) + '. Sid will act on it and report in the chat.')) }
     else if(!again[c.id] && held){
       card.append(el('p', '', 'Answered, not confirmed: ' + words(held) + '.'));
-      const row = el('div', 'prow'); row.append(btn('Confirm', 'primary', () => confirmCards([{c, choice:held.choice}])), btn('Answer again', '', () => { again[c.id] = true; drawPanel() })); card.append(row);
+      const row = el('div', 'prow'); row.append(btn('Confirm', 'primary', () => confirmCards([{c, choice:held.choice, answer:held.answer}])), btn('Answer again', '', () => { again[c.id] = true; drawPanel() })); card.append(row);
     }
     else if(!again[c.id] && mine){
       const row = el('div', 'prow'); row.append(el('span', '', 'Answer sent: ' + words(mine) + '. It shows here to confirm within a minute.'), btn('Answer again', 'sm', () => { again[c.id] = true; drawPanel() })); card.append(row);
@@ -332,7 +332,7 @@ async function answer(c, choice, note){
 // One message confirms one card or several. Sid acts only on those that match its record of the latest answer.
 async function confirmCards(list){
   if(sending || !list.length) return;
-  const items = list.slice(0, 20).map(x => ({card:x.c.id, v:x.c.v, choice:x.choice}));
+  const items = list.slice(0, 20).map(x => ({card:x.c.id, v:x.c.v, choice:x.choice, answer:x.answer || ''}));   // `answer` is the id of the answer Sid holds: a confirmation can only confirm what Sid showed back
   const extra = items.length === 1 ? {control:'confirm', ...items[0]} : {control:'confirm', items};
   const shown = 'Decision' + (items.length > 1 ? 's' : '') + ' confirmed:\n' + list.slice(0, 20).map(x => x.c.question + ' → ' + (x.choice === 'other' ? 'something else' : x.choice)).join('\n');
   if(await act(extra, 'Confirmed. Sid will act and report in the chat.', shown)){
