@@ -246,7 +246,7 @@ function clean(k, items, first){
   }
   if(k === 'work' && isObj(first)){
     out.next = (Array.isArray(first.next) ? first.next : []).filter(t => typeof t === 'string').slice(0, 8).map(t => t.slice(0, 200));
-    out.done = (Array.isArray(first.done) ? first.done : []).filter(d => isObj(d) && typeof d.title === 'string').slice(0, 20).map(d => ({title:d.title.slice(0, 200), ended:str(d.ended, 40)}));
+    out.done = (Array.isArray(first.done) ? first.done : []).filter(d => isObj(d) && typeof d.title === 'string').slice(0, 30).map(d => ({title:d.title.slice(0, 200), result:str(d.result, 400), project:str(d.project, 60), state:['failed','dropped'].includes(d.state) ? d.state : 'done', ended:str(d.ended, 40)}));
   }
   return out;
 }
@@ -365,7 +365,11 @@ function drawWork(root){
   }
   if(w.next.length){ const card = el('div', 'pcard'); card.append(el('h3', '', 'Up next')); const ul = el('ul', 'plain'); w.next.slice(0, 8).forEach(t => ul.append(el('li', '', str(t, 200)))); card.append(ul); root.append(card) }
   if(w.done.length){ const card = el('div', 'pcard'); card.append(el('h3', '', 'Done today')); const ul = el('ul', 'plain');
-    w.done.slice(0, 20).forEach(d => { const li = el('li', '', '✓ ' + str(d && d.title, 200)); const t = Date.parse(d && d.ended); if(t) li.append(el('span', 'small muted', ' ' + new Date(t).toLocaleTimeString('en-NZ', {hour:'numeric', minute:'2-digit'}))); ul.append(li) }); card.append(ul); root.append(card) }
+    w.done.forEach(d => { const li = el('li', ''), box = el('div', ''), head = el('div', 'prow');
+      head.append(el('span', d.state === 'done' ? 'tick' : d.state === 'failed' ? 'bad' : 'muted', d.state === 'done' ? '✓' : d.state === 'failed' ? '✕ Failed:' : '– Dropped:'), el('strong', '', (d.project ? d.project + ': ' : '') + d.title));
+      const t = Date.parse(d.ended); if(t) head.append(el('span', 'small muted', new Date(t).toLocaleTimeString('en-NZ', {hour:'numeric', minute:'2-digit'})));
+      box.append(head); if(d.result) box.append(el('p', 'small muted', d.result)); li.append(box); ul.append(li) });
+    card.append(ul); root.append(card) }
 }
 const STATE_WORDS = {new:'New', planned:'Planned', building:'Being built', done:'Done', dropped:'Dropped'};
 function drawIdeas(root){
