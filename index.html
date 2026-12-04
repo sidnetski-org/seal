@@ -126,6 +126,13 @@ textarea.field{min-height:110px;resize:vertical}
 .pv{display:flex;flex-direction:column;gap:var(--gap-l)}
 .tick{color:var(--text)} .bad{color:var(--danger)}
 .plain li{padding:var(--gap-xs) 0}
+.grip{border:0;background:none;cursor:grab;touch-action:none;color:var(--text-muted);font-size:var(--size-title);line-height:1;padding:var(--gap-xs);min-width:var(--tap);min-height:var(--tap);border-radius:var(--radius-s)}
+.grip:hover{background:var(--surface);color:var(--text)}
+.idea.dragging{opacity:.5}
+.idea.drop-here{box-shadow:0 -3px 0 var(--accent)}
+.tag.on{color:var(--text);border-color:var(--text)}
+.btn.quiet{border-color:transparent;background:none;color:var(--text-muted)}
+.comment p{flex:1}
 .setting{display:flex;justify-content:space-between;align-items:flex-start;gap:var(--gap-l);flex-wrap:wrap;padding-top:var(--gap-m);border-top:1px solid var(--line)}
 .setting:first-of-type{border-top:0;padding-top:0}
 .times{display:flex;gap:var(--gap-s);flex-wrap:wrap;align-items:center}
@@ -261,7 +268,7 @@ textarea.field{min-height:110px;resize:vertical}
     <p class="hint" id="sec-note"></p>
   </div>
   <div class="row"><button class="link" id="notif" type="button" hidden>Turn on notifications</button><button class="link" id="forget" type="button">Disconnect this device</button></div>
-  <p class="hint" id="app-version">App version 30, 5 December 2026: Done today shows outcomes.</p>
+  <p class="hint" id="app-version">App version 31, 5 December 2026: ideas: drag, implement, delete.</p>
 </div></section>
 
 <script src="app.js"></script>

@@ -240,8 +240,8 @@ function clean(k, items, first){
         steps:(Array.isArray(it.steps) ? it.steps : []).filter(st => isObj(st) && typeof st.text === 'string').slice(0, 40).map(st => ({text:st.text.slice(0, 300), state:['done','current','failed','dropped'].includes(st.state) ? st.state : ''}))});
     } else {
       if(typeof it.id !== 'string' || typeof it.title !== 'string') continue;
-      out.items.push({id:it.id.slice(0, 64), title:it.title.slice(0, 120), detail:str(it.detail, 1000), who:['owner','sid','chat'].includes(it.who) ? it.who : 'chat', when:str(it.when, 40), state:str(it.state, 20), why:str(it.why, 300),
-        comments:(Array.isArray(it.comments) ? it.comments : []).filter(c => isObj(c) && typeof c.text === 'string').slice(-10).map(c => ({who:['owner','sid','chat'].includes(c.who) ? c.who : 'chat', text:c.text.slice(0, 600)}))});
+      out.items.push({id:it.id.slice(0, 64), title:it.title.slice(0, 120), detail:str(it.detail, 1000), who:['owner','sid','chat'].includes(it.who) ? it.who : 'chat', when:str(it.when, 40), state:['new','planned','building','done','dropped'].includes(it.state) ? it.state : 'new', why:str(it.why, 300),
+        comments:(Array.isArray(it.comments) ? it.comments : []).filter(c => isObj(c) && typeof c.text === 'string').slice(-20).map(c => ({id:str(c.id, 64), who:['owner','sid','chat'].includes(c.who) ? c.who : 'chat', text:c.text.slice(0, 600)}))});
     }
   }
   if(k === 'work' && isObj(first)){
@@ -270,6 +270,7 @@ function takeSnapshot(m){
   if(!whole){ const keys = Object.keys(partial).filter(x => partial[x].k === k).sort((a, b) => partial[a].at - partial[b].at); while(keys.length > 3) delete partial[keys.shift()]; kPut('partial', partial); return }   // keep the old one until every part is here
   const items = []; for(let i = 1; i <= parts; i++) items.push(...p.got[i].items);
   let c; try{ c = clean(k, items, p.got[1]) }catch(e){ delete partial[key]; return }
+  if(k === 'ideas') localOrder = null;
   snaps[k] = {at, updated:str(p.got[1].updated, 40) || m.at, ...c, settings:k === 'settings' ? cleanSettings(p.got[1].settings) : null};
   for(const x of Object.keys(partial)) if(partial[x].k === k && partial[x].at <= at) delete partial[x];
   kPut('partial', partial); kPut('snap-'+k, snaps[k]);
@@ -371,35 +372,73 @@ function drawWork(root){
       box.append(head); if(d.result) box.append(el('p', 'small muted', d.result)); li.append(box); ul.append(li) });
     card.append(ul); root.append(card) }
 }
-const STATE_WORDS = {new:'New', planned:'Planned', building:'Being built', done:'Done', dropped:'Dropped'};
+// Ideas are proposals until the owner presses Implement (owner, 5 December). Drag by the handle to reorder.
+const STATE_WORDS = {new:'Proposal', planned:'To implement', building:'Being built', done:'Done', dropped:'Dropped'};
+let ideaAsk = null, localOrder = null;   // localOrder: the owner's new order, shown until Sid's snapshot catches up
+function ideaList(){
+  const list = snaps.ideas ? snaps.ideas.items : [];
+  if(!localOrder) return list;
+  const byId = new Map(list.map(x => [x.id, x])), out = localOrder.map(id => byId.get(id)).filter(Boolean);
+  for(const x of list) if(!localOrder.includes(x.id)) out.push(x);
+  return out;
+}
+function sendOrder(ids){ localOrder = ids; lastSig = ''; drawPanel(); act({control:'idea', op:'order', ids}, 'New order saved.') }
+function dragHandle(card, root, n, list){
+  const h = el('button', 'grip', '⋮⋮'); h.type = 'button'; h.setAttribute('aria-label', 'Move "' + list[n].title + '": drag, or press the up and down arrow keys');
+  h.onkeydown = e => { if(e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return; e.preventDefault(); const to = n + (e.key === 'ArrowUp' ? -1 : 1); if(to < 0 || to >= list.length) return;
+    const ids = list.map(x => x.id); ids.splice(to, 0, ids.splice(n, 1)[0]); sendOrder(ids); setTimeout(() => { const g = root.querySelectorAll('.grip')[to]; g && g.focus() }, 0) };
+  h.onpointerdown = e => {
+    e.preventDefault(); h.setPointerCapture(e.pointerId); card.classList.add('dragging');
+    const cards = [...root.querySelectorAll('.idea')]; let over = n;
+    const move = ev => { over = cards.findIndex(c => { const r = c.getBoundingClientRect(); return ev.clientY < r.top + r.height / 2 }); if(over < 0) over = cards.length - 1;
+      cards.forEach((c, i) => c.classList.toggle('drop-here', i === over && over !== n)) };
+    const up = () => { h.removeEventListener('pointermove', move); h.removeEventListener('pointerup', up); h.removeEventListener('pointercancel', up);
+      card.classList.remove('dragging'); cards.forEach(c => c.classList.remove('drop-here'));
+      if(over !== n && over >= 0){ const ids = list.map(x => x.id); ids.splice(over, 0, ids.splice(n, 1)[0]); sendOrder(ids) } };
+    h.addEventListener('pointermove', move); h.addEventListener('pointerup', up); h.addEventListener('pointercancel', up);
+  };
+  return h;
+}
 function drawIdeas(root){
   const add = el('div', 'pcard'); add.append(el('h3', '', 'Add an idea'));
   const title = el('input', 'field'); title.type = 'text'; title.maxLength = 120; title.placeholder = 'An idea, a wish or feedback, in a line'; keep(title, 'idea-title');
   const detail = el('textarea', 'field'); detail.maxLength = 1000; detail.placeholder = 'More detail, if you like'; keep(detail, 'idea-detail');
   const row = el('div', 'prow'); row.append(btn('Add', 'primary', async () => { const t = title.value.trim(); if(!t){ title.focus(); return }
-    if(await act({control:'idea', op:'add', title:t, detail:detail.value.trim()}, 'Idea sent. It shows on the board within a minute.')){ title.value = ''; detail.value = ''; drafts['idea-title'] = drafts['idea-detail'] = '' } }));
+    if(await act({control:'idea', op:'add', title:t, detail:detail.value.trim()}, 'Idea added. It shows on the board in a moment.')){ title.value = ''; detail.value = ''; drafts['idea-title'] = drafts['idea-detail'] = '' } }));
   add.append(title, detail, row); root.append(add);
-  const list = snaps.ideas ? snaps.ideas.items : [];
   if(!snaps.ideas){ root.append(el('p', 'muted', 'The board of ideas and future updates will show here.')); return }
-  root.append(el('p', 'small muted', 'In order of priority. Move an idea up or down to change it.'));
+  const list = ideaList();
+  root.append(el('p', 'small muted', 'In order of priority: drag by ⋮⋮ to reorder. Ideas are only proposals until you press Implement.'));
+  const box = el('div', 'pv'); root.append(box);
   list.forEach((it, n) => {
-    const card = el('div', 'pcard'), head = el('div', 'prow spread'); head.append(el('h3', '', str(it.title, 120)));
-    head.append(el('span', 'tag', STATE_WORDS[it.state] || str(it.state, 20))); card.append(head);
-    if(it.detail) card.append(el('p', '', str(it.detail, 1000)));
-    if(it.why) card.append(el('p', 'small muted', 'Why: ' + str(it.why, 300)));
+    const card = el('div', 'pcard idea'), head = el('div', 'prow spread'), left = el('div', 'prow');
+    left.append(dragHandle(card, box, n, list), el('h3', '', it.title)); head.append(left);
+    head.append(el('span', 'tag' + (it.state === 'planned' || it.state === 'building' ? ' on' : ''), STATE_WORDS[it.state] || it.state)); card.append(head);
+    if(it.detail) card.append(el('p', '', it.detail));
+    if(it.why) card.append(el('p', 'small muted', 'Why: ' + it.why));
     card.append(el('p', 'small muted', 'From ' + (it.who === 'owner' ? 'you' : it.who === 'sid' ? 'Sid' : 'a chat') + (Date.parse(it.when) ? ', ' + ago(Date.parse(it.when)) : '')));
-    it.comments.forEach(c => card.append(el('p', 'small', (c.who === 'owner' ? 'You: ' : c.who === 'sid' ? 'Sid: ' : 'A chat: ') + str(c && c.text, 600))));
-    if(noting === it.id){
+    it.comments.forEach(c => { const line = el('div', 'prow spread comment'); line.append(el('p', 'small', (c.who === 'owner' ? 'You: ' : c.who === 'sid' ? 'Sid: ' : 'A chat: ') + c.text));
+      if(c.id) line.append(btn('Delete', 'sm quiet', () => act({control:'idea', op:'delete_comment', idea:it.id, comment:c.id}, 'Comment deleted.')));
+      card.append(line) });
+    if(ideaAsk && ideaAsk.id === it.id){
+      const r = el('div', 'rec'), b = el('div', 'prow');
+      r.append(el('p', '', ideaAsk.op === 'implement' ? 'Implement "' + it.title + '"? Sid adds it to its work and builds it.' : ideaAsk.op === 'cancel' ? 'Stop "' + it.title + '"? It goes back to being a proposal.' : 'Delete "' + it.title + '" from the board?'));
+      b.append(btn(ideaAsk.op === 'implement' ? 'Implement' : ideaAsk.op === 'cancel' ? 'Stop' : 'Delete', 'primary sm', async () => { const op = ideaAsk.op; ideaAsk = null;
+        await act({control:'idea', op, idea:it.id}, op === 'implement' ? 'Sent to Sid to implement.' : op === 'cancel' ? 'Stopped; back to a proposal.' : 'Idea deleted.'); lastSig = ''; drawPanel() }),
+        btn('Cancel', 'sm', () => { ideaAsk = null; lastSig = ''; drawPanel() }));
+      r.append(b); card.append(r);
+    } else if(noting === it.id){
       const ta = el('textarea', 'field'); ta.maxLength = 1000; ta.placeholder = 'Your comment'; keep(ta, 'note-'+it.id);
-      const r = el('div', 'prow'); r.append(btn('Send', 'primary sm', async () => { const v = ta.value.trim(); if(!v){ ta.focus(); return } if(await act({control:'idea', op:'comment', idea:it.id, text:v}, 'Comment sent. It shows under the idea in a moment.')){ drafts['note-'+it.id] = ''; noting = null; drawPanel() } }), btn('Cancel', 'sm', () => { noting = null; drawPanel() }));
+      const r = el('div', 'prow'); r.append(btn('Send', 'primary sm', async () => { const v = ta.value.trim(); if(!v){ ta.focus(); return } if(await act({control:'idea', op:'comment', idea:it.id, text:v}, 'Comment added.')){ drafts['note-'+it.id] = ''; noting = null; drawPanel() } }), btn('Cancel', 'sm', () => { noting = null; drawPanel() }));
       card.append(ta, r); if(focusNext){ focusNext = false; setTimeout(() => ta.focus(), 0) }
     } else {
-      const r = el('div', 'prow'), ids = list.map(x => x.id);
-      const move = to => { const a = ids.slice(); a.splice(to, 0, a.splice(n, 1)[0]); act({control:'idea', op:'order', ids:a}, 'New order sent. It shows within a minute.') };
-      if(n > 0) r.append(btn('Move up', 'sm', () => move(n - 1))); if(n < list.length - 1) r.append(btn('Move down', 'sm', () => move(n + 1)));
-      r.append(btn('Comment', 'sm', () => { noting = it.id; focusNext = true; drawPanel() })); card.append(r);
+      const r = el('div', 'prow'), ask = op => { ideaAsk = {id:it.id, op}; lastSig = ''; drawPanel() };
+      if(it.state === 'new' || it.state === 'dropped') r.append(btn('Implement', 'primary sm', () => ask('implement')));
+      if(it.state === 'planned' || it.state === 'building') r.append(btn('Stop', 'sm', () => ask('cancel')));
+      r.append(btn('Comment', 'sm', () => { noting = it.id; focusNext = true; drawPanel() }), btn('Delete', 'sm quiet', () => ask('delete')));
+      card.append(r);
     }
-    root.append(card);
+    box.append(card);
   });
 }
 const clock = t => { const [h, m] = t.split(':').map(Number); return new Date(2000, 0, 1, h, m).toLocaleTimeString('en-NZ', {hour:'numeric', minute:'2-digit'}) };
@@ -471,7 +510,7 @@ function drawPanel(tick){
     $('panel-sub').textContent = when ? 'Updated ' + ago(when) : '';
     // Rebuilt only when what it shows has changed, so buttons never move for no reason. The Work tab has no
     // answers to give, so its times may tick.
-    const sig = JSON.stringify([tab, src, tab === 'decide' ? [answered, again, othering] : tab === 'ideas' ? noting : tab === 'settings' ? [settingAsk, notifOn, typeof Notification === 'undefined' ? '' : Notification.permission, drafts['checkins']] : tick ? Math.floor(Date.now() / 30000) : 0]);
+    const sig = JSON.stringify([tab, src, tab === 'decide' ? [answered, again, othering] : tab === 'ideas' ? [noting, ideaAsk, localOrder] : tab === 'settings' ? [settingAsk, notifOn, typeof Notification === 'undefined' ? '' : Notification.permission, drafts['checkins']] : tick ? Math.floor(Date.now() / 30000) : 0]);
     if(sig === lastSig) return; lastSig = sig;
     const root = $('pv-'+tab); root.textContent = '';
     if(tab === 'decide') drawDecide(root); else if(tab === 'work') drawWork(root); else if(tab === 'ideas') drawIdeas(root); else drawSettings(root);
