@@ -95,7 +95,9 @@ function show(m, mine, restored){
   if(mine && !m.shown) m.shown = shownFor(m);
   if(mine && m.control === 'answer' && typeof m.card === 'string' && typeof m.v === 'string' && typeof m.choice === 'string'){ answered[m.card] = {v:m.v, choice:m.choice, note:str(m.note, 2000), at:Date.parse(m.at) || Date.now()}; if(!restored_){ kPut('answered', answered); drawPanel() } }
   if(mine && m.control === 'confirm'){ for(const it of (Array.isArray(m.items) ? m.items : [m])) if(isObj(it) && typeof it.card === 'string' && answered[it.card] && answered[it.card].v === it.v) answered[it.card].confirmed = true; if(!restored_){ kPut('answered', answered); drawPanel() } }
-  if(!mine && Array.isArray(m.caps) && (Date.parse(m.at) || 0) >= capsAt){ capsAt = Date.parse(m.at) || 0; sidCaps = m.caps.filter(x => typeof x === 'string'); if(!restored_) kPut('caps', {at:m.at, caps:sidCaps}); attachUI() }
+  // What Sid can take comes from its status messages only; a status without `caps` means none.
+  if(!mine && (m.status === 'idle' || m.status === 'busy') && !m.snapshot){ const t = Date.parse(m.at) || 0;
+    if(t >= capsAt && t <= Date.now() + 300000){ capsAt = t; sidCaps = Array.isArray(m.caps) ? m.caps.filter(x => typeof x === 'string') : []; if(!restored_) kPut('caps', {at:m.at, caps:sidCaps}); attachUI() } }
   // Answers, confirmations and idea changes update the panel; they are not part of the conversation (owner, 5 Dec).
   if(mine && QUIET.includes(m.control)) return;
   const statusOnly = !mine && m.value === '' && m.status && typeof m.receipt !== 'string';
@@ -173,7 +175,8 @@ async function restore(){
   all.sort((a,b) => (Date.parse(a.at)||0) - (Date.parse(b.at)||0));
   for(const r of all) if(!(r.mine && QUIET.includes(r.control))) show({id:r.id, at:r.at, value:r.value, urgent:r.urgent, control:r.control, receipt:r.receipt||undefined, status:r.status||undefined, doing:r.doing||undefined, eta:r.eta===null?undefined:r.eta, since:r.since||undefined, shown:r.shown||undefined, localFiles:r.files||undefined}, r.mine, true);
   for(const r of all) if(r.ok){ const el=$('log').querySelector('[data-id="'+CSS.escape(r.id)+'"]'); if(el) markReceived(el) }
-  const cp = await kGet('caps'); if(cp && Array.isArray(cp.caps) && (Date.parse(cp.at) || 0) >= capsAt){ capsAt = Date.parse(cp.at) || 0; sidCaps = cp.caps; attachUI() }
+  const up = await kGet('uploading'); if(Array.isArray(up) && up.length){ kPut('uploading', null); tok().then(t => { for(const id of up) if(/^[0-9a-f]{32}$/.test(id)) fetch(RELAY + '/f?to=sid&id=' + id, {method:'DELETE', headers:{'x-seal-token':t}}).catch(() => {}) }).catch(() => {}) }
+  const cp = await kGet('caps'); if(cp && Array.isArray(cp.caps) && (Date.parse(cp.at) || 0) >= capsAt && (Date.parse(cp.at) || 0) <= Date.now() + 300000){ capsAt = Date.parse(cp.at) || 0; sidCaps = cp.caps; attachUI() }
   const st = await kGet('state'); if(st && st.at) show({id:'state-'+st.at, from:'sid', at:st.at, value:'', status:st.status, doing:st.doing, since:st.since, step:st.step, light:st.light}, false, true);
   try{
     for(const k of Object.keys(snaps)){ const v = await kGet('snap-'+k); if(v && !snaps[k] && Array.isArray(v.items)) snaps[k] = {at:Number(v.at)||0, updated:v.updated, ...clean(k, v.items, v), settings:k === 'settings' ? cleanSettings(v.settings) : null, usage:k === 'usage' ? cleanUsage(v.usage) : null} }
@@ -226,7 +229,7 @@ function filesView(files){
   const box = document.createElement('div'); box.className = 'files';
   for(const f of files){
     const item = document.createElement('div'); item.className = 'file';
-    if(f.blob && /^image\//.test(f.type)){ const img = document.createElement('img'); img.alt = f.name; img.src = URL.createObjectURL(f.blob); item.appendChild(img) }
+    if(f.thumb && f.thumb.byteLength){ const img = document.createElement('img'); img.alt = f.name; const u = URL.createObjectURL(new Blob([f.thumb], {type:'image/jpeg'})); img.onload = img.onerror = () => URL.revokeObjectURL(u); img.src = u; item.appendChild(img) }
     const cap = document.createElement('span'); cap.textContent = f.name + ' · ' + kb(f.size); item.appendChild(cap);
     box.appendChild(item);
   }
@@ -242,7 +245,14 @@ function drawPending(){
       x.onclick = () => { if(p.url) URL.revokeObjectURL(p.url); pending.splice(i, 1); drawPending(); fit() }; item.appendChild(x) }
     box.appendChild(item);
   });
-  if(uploading){ const c = document.createElement('button'); c.type = 'button'; c.className = 'link'; c.textContent = 'Cancel'; c.onclick = () => { uploading.cancelled = true }; box.appendChild(c) }
+  if(uploading){ const c = document.createElement('button'); c.type = 'button'; c.className = 'link'; c.textContent = 'Cancel'; c.onclick = () => { if(!uploading) return; uploading.cancelled = true; try{ uploading.ctl && uploading.ctl.abort() }catch(e){} }; box.appendChild(c) }
+}
+// A small JPEG thumbnail, kept as bytes (some iPhones cannot store files in the app's database).
+async function thumbOf(file){
+  if(!/^image\//.test(file.type) || typeof createImageBitmap !== 'function') return null;
+  try{ const bm = await createImageBitmap(file), k = Math.min(1, 320 / Math.max(bm.width, bm.height)), c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(bm.width * k)); c.height = Math.max(1, Math.round(bm.height * k)); c.getContext('2d').drawImage(bm, 0, 0, c.width, c.height); bm.close && bm.close();
+    const b = await new Promise(res => c.toBlob(res, 'image/jpeg', .8)); return b ? new Uint8Array(await b.arrayBuffer()) : null }catch(e){ return null }
 }
 async function sealChunk(id, i, n, bytes){
   const iv = crypto.getRandomValues(new Uint8Array(12));
@@ -253,12 +263,15 @@ async function putChunk(id, i, n, body, job){
   const waits = [10000, 30000, 60000];
   for(let attempt = 0; ; attempt++){
     if(job.cancelled) throw new Error('cancelled');
-    let r; try{ r = await fetch(RELAY + '/f?to=sid&id=' + id + '&i=' + i + '&of=' + n, {method:'PUT', headers:{'content-type':'application/octet-stream', 'x-seal-token':await tok()}, body}) }catch(e){ r = null }
+    let r; job.ctl = new AbortController();
+    try{ r = await fetch(RELAY + '/f?to=sid&id=' + id + '&i=' + i + '&of=' + n, {method:'PUT', headers:{'content-type':'application/octet-stream', 'x-seal-token':await tok()}, body, signal:job.ctl.signal}) }catch(e){ r = null }
+    if(job.cancelled) throw new Error('cancelled');
     if(r && r.ok) return;
     if(r && r.status === 413) throw new Error('a piece was too large (a fault in the app)');
     if(r && r.status === 429){ const j = await r.json().catch(() => ({})); if(j.error === 'queue full') throw new Error('the relay is full; try again in an hour') }
     if(attempt >= 3) throw new Error(r ? 'the relay answered ' + r.status : 'the relay could not be reached');
-    await new Promise(res => setTimeout(res, r && r.status === 429 ? waits[Math.min(attempt, 2)] : 2000 * (attempt + 1)));
+    const until = Date.now() + (r && r.status === 429 ? waits[Math.min(attempt, 2)] : 2000 * (attempt + 1));
+    while(Date.now() < until && !job.cancelled) await new Promise(res => setTimeout(res, 250));
   }
 }
 async function sendFiles(text){
@@ -268,22 +281,25 @@ async function sendFiles(text){
   try{
     for(const p of pending){
       const buf = new Uint8Array(await p.file.arrayBuffer()), id = hex(crypto.getRandomValues(new Uint8Array(16))), n = Math.max(1, Math.ceil(buf.length / MIB));
-      sent.push(id);
+      if(buf.length > MAX_SIZE) throw new Error('"' + p.file.name + '" is now over 10 MB');
+      sent.push(id); kPut('uploading', sent.slice());
       for(let i = 0; i < n; i++){
         await putChunk(id, i, n, await sealChunk(id, i, n, buf.subarray(i * MIB, Math.min(buf.length, (i + 1) * MIB))), job);
         status('Sending files: ' + Math.round(++done / total * 100) + '%');
       }
       const sha = hex(new Uint8Array(await crypto.subtle.digest('SHA-256', buf)));
-      local.push({id, name:p.file.name.slice(0, 200), type:p.file.type || 'application/octet-stream', size:buf.length, chunks:n, sha256:sha, blob:p.file});
+      local.push({id, name:Array.from(p.file.name).slice(0, 200).join(''), type:(p.file.type || 'application/octet-stream').slice(0, 100), size:buf.length, chunks:n, sha256:sha, thumb:await thumbOf(p.file)});
     }
     // `at` is stamped now, after the last piece is acknowledged: Sid refuses a message older than 10 minutes.
-    const files = local.map(({blob, ...f}) => f);
+    const files = local.map(({thumb, ...f}) => f);
+    if(job.cancelled) throw new Error('cancelled');
+    job.posting = true;   // from here the message may reach Sid even if the reply is lost, so its pieces are kept
     await send(text, {files, ...(urgent ? {urgent:true} : {})}, null, local);
     $('input').value = ''; $('urgent').checked = false; pending.forEach(p => p.url && URL.revokeObjectURL(p.url)); pending = []; status('');
   }catch(err){
-    for(const id of sent) fetch(RELAY + '/f?to=sid&id=' + id, {method:'DELETE', headers:{'x-seal-token':await tok()}}).catch(() => {});
-    status(job.cancelled ? 'Not sent: cancelled.' : 'Not sent: ' + (err.message || 'an error') + '. Your files and message are still here; try again.', !job.cancelled);
-  }finally{ uploading = null; drawPending(); fit(); $('input').focus() }
+    if(!job.posting){ let t = null; try{ t = await tok() }catch(e){} if(t) for(const id of sent) fetch(RELAY + '/f?to=sid&id=' + id, {method:'DELETE', headers:{'x-seal-token':t}}).catch(() => {}) }
+    status(job.cancelled ? 'Not sent: cancelled.' : job.posting ? 'The files went up but the message may not have reached Sid (' + (err.message || 'an error') + '). Ask Sid before sending again.' : 'Not sent: ' + (err.message || 'an error') + '. Your files and message are still here; try again.', !job.cancelled);
+  }finally{ uploading = null; kPut('uploading', null); drawPending(); fit(); $('input').focus() }
 }
 $('attach').onclick = () => $('file').click();
 $('file').onchange = () => { addFiles([...$('file').files]); $('file').value = '' };
