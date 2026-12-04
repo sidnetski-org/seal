@@ -134,18 +134,34 @@ textarea.field{min-height:110px;resize:vertical}
 .tag.on{color:var(--text);border-color:var(--text)}
 .btn.quiet{border-color:transparent;background:none;color:var(--text-muted)}
 .comment p{flex:1}
-.seg[role=tablist]{flex-wrap:nowrap;max-width:100%;min-width:0}
-.seg[role=tablist]>button{flex:0 0 auto;white-space:nowrap}
-/* The project tabs scroll sideways; Chat stays at the left and the rest at the right (owner, 5 Dec). */
-.ptabs{display:flex;gap:var(--gap-xs);flex:1 1 auto;min-width:0;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;scroll-snap-type:x proximity}
-.ptabs:empty{flex:0 0 0}
+/* A sidebar like the chat apps': Chat, the projects by priority, then the standing pages (owner, 5 Dec). */
+.side{display:flex;flex-direction:column;background:var(--surface-raised);border-right:1px solid var(--line);width:var(--side-w,248px);flex:0 0 auto;height:100dvh;position:sticky;top:0}
+.side-top{display:flex;align-items:center;justify-content:space-between;padding:var(--gap-m) var(--gap-m) var(--gap-s) var(--gap-l);min-height:52px}
+.side-name{font-size:var(--size-title);font-weight:600}
+.side-toggle{border:0;background:none;cursor:pointer;color:var(--text-muted);font-size:var(--size-title);min-width:var(--tap);min-height:var(--tap);border-radius:var(--radius-s)}
+.side-toggle:hover{background:var(--surface)}
+.side-list{flex:1;min-height:0;display:flex;flex-direction:column;padding:0 var(--gap-s) var(--gap-s)}
+.side-list button{display:flex;align-items:center;gap:var(--gap-s);width:100%;text-align:left;border:0;background:none;min-height:40px;padding:0 var(--gap-m);border-radius:var(--radius-s);cursor:pointer;font:inherit;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.side-list button:hover{background:var(--surface)}
+.side-list button[aria-selected=true]{background:var(--surface-owner);font-weight:600}
+.side-list .lbl{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.side-list .n{margin-left:auto}
+.side-list .n.hot{background:var(--danger);color:#fff;border-radius:99px;padding:0 var(--gap-s);font-weight:600;font-size:var(--size-small)}
+.panel-in{padding-top:var(--gap-m)}
+.side-head{font-size:var(--size-small);color:var(--text-muted);margin:var(--gap-m) var(--gap-m) var(--gap-xs)}
+.ptabs{flex:1 1 auto;min-height:0;overflow-y:auto;scrollbar-width:none;display:flex;flex-direction:column}
 .ptabs::-webkit-scrollbar{display:none}
-.ptabs.dragging{cursor:grabbing}
-.ptabs.more-right{-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 32px),transparent);mask-image:linear-gradient(to right,#000 calc(100% - 32px),transparent)}
-.ptabs.more-left.more-right{-webkit-mask-image:linear-gradient(to right,transparent,#000 32px,#000 calc(100% - 32px),transparent);mask-image:linear-gradient(to right,transparent,#000 32px,#000 calc(100% - 32px),transparent)}
-.ptabs.more-left:not(.more-right){-webkit-mask-image:linear-gradient(to right,transparent,#000 32px);mask-image:linear-gradient(to right,transparent,#000 32px)}
-.ptabs>button{flex:0 0 auto;white-space:nowrap;scroll-snap-align:start;border:0;background:none;min-height:36px;padding:0 var(--gap-l);border-radius:var(--radius-s);cursor:pointer;font-weight:600;color:var(--text-muted)}
-.ptabs>button[aria-selected=true]{background:var(--surface-owner);color:var(--text)}
+.side-foot{border-top:1px solid var(--line);padding-top:var(--gap-s);margin-top:var(--gap-s)}
+.side .adot{margin-right:0}
+/* Collapsed: the dots and a letter for each standing page; the names show on hover. */
+.side.collapsed{--side-w:64px}
+.side.collapsed .side-name,.side.collapsed .side-head,.side.collapsed .lbl,.side.collapsed .n{display:none}
+.side.collapsed .side-top{padding:var(--gap-m) var(--gap-s);justify-content:center}
+.side.collapsed .side-list button{justify-content:center;padding:0}
+.side.collapsed .side-list button[data-short]::before{content:attr(data-short);font-weight:600}
+.side.collapsed #chat-dot{position:absolute;margin:-14px 0 0 18px}
+.page-title{font-size:var(--size-title);font-weight:600;margin:0;flex:1}
+.side-scrim{position:fixed;inset:0;background:rgba(0,0,0,.3);z-index:4}
 .chips button[aria-pressed=true]{background:var(--surface-owner);color:var(--text)}
 .linkish{border:0;background:none;padding:0;font:inherit;font-weight:600;color:var(--text);cursor:pointer;text-align:left;text-decoration:underline;text-underline-offset:3px}
 .pcard a{color:var(--text);text-underline-offset:3px}
@@ -199,15 +215,21 @@ textarea.field{min-height:110px;resize:vertical}
   .opts td{border-top:0;padding:0 0 var(--gap-xs)} .opts tr{border-top:1px solid var(--line);padding:var(--gap-s) 0}
   .opts td[data-h]::before{content:attr(data-h) ": ";color:var(--text-muted)}
 }
-@media (max-width:999px){ #pt-chat{display:none} }
+@media (max-width:999px){
+  .side{position:fixed;left:0;top:0;z-index:5;width:min(300px,84vw);transform:translateX(-102%);transition:transform .2s ease;box-shadow:0 0 32px rgba(0,0,0,.2)}
+  .side.open{transform:none}
+  .side-toggle{display:none}
+  .page-title{font-size:var(--size-body)}
+}
+@media (prefers-reduced-motion:reduce){.side{transition:none}}
+@media (min-width:1000px){ #menu{display:none} .side-scrim{display:none!important} .panel{display:flex;padding:0} .panel-in{flex:1;min-width:0;padding-inline:var(--gap-xl)} }
 /* Wide screens: the pages fill the window; the chat is its own tab, or a pop-over from any page (owner, 5 Dec). */
 @media (min-width:1000px){
   .panel{height:100dvh} #panel-close,.panel-open{display:none}
   .shell>.app{display:none}
   .panel-in{max-width:1200px}
-  .panel-bar{flex-wrap:nowrap;align-items:flex-start} .panel-bar .seg{flex:1 1 auto}
   .panel.on-chat #panel-sub,.panel.on-chat #panel-status{display:none}
-  .chat-host{height:calc(100dvh - 90px);min-height:360px;border:1px solid var(--line);border-radius:var(--radius-m);background:var(--surface);overflow:hidden}
+  .chat-host{height:calc(100dvh - 100px);min-height:360px;border:1px solid var(--line);border-radius:var(--radius-m);background:var(--surface);overflow:hidden}
   .chat-host .app{height:100%;padding:0}
 }
 .newdot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--live-dot);margin-left:var(--gap-xs);vertical-align:middle}
@@ -216,16 +238,26 @@ kbd{font-family:var(--mono);font-size:var(--size-small);border:1px solid var(--l
 </head>
 <body>
 <div class="shell">
-<aside class="panel" id="panel" aria-label="Decide, Work and Ideas"><div class="panel-in">
-  <div class="panel-bar">
-    <div class="seg" role="tablist">
-      <button id="pt-chat" role="tab" aria-controls="pv-chat" aria-selected="false" type="button">Chat<span id="chat-dot"></span></button>
-      <div class="ptabs" id="ptabs"></div>
-      <button id="pt-projects" role="tab" aria-controls="pv-projects" aria-selected="true" type="button">Projects</button>
-      <button id="pt-usage" role="tab" aria-controls="pv-usage" aria-selected="false" type="button">Usage</button>
-      <button id="pt-settings" role="tab" aria-controls="pv-settings" aria-selected="false" type="button">Settings</button>
-      <button id="pt-ideas" role="tab" aria-controls="pv-ideas" aria-selected="false" type="button">Ideas</button>
+<aside class="panel" id="panel" aria-label="Sid">
+<nav class="side" id="side" aria-label="Pages">
+  <div class="side-top"><span class="side-name">Sid</span><button class="side-toggle" id="side-toggle" type="button" aria-label="Collapse the sidebar" title="Collapse the sidebar">«</button></div>
+  <div class="side-list" role="tablist" aria-orientation="vertical">
+    <button id="pt-chat" role="tab" aria-controls="pv-chat" aria-selected="false" type="button" data-short="C"><span class="lbl">Chat</span><span id="chat-dot"></span></button>
+    <p class="side-head">Projects</p>
+    <div class="ptabs" id="ptabs"></div>
+    <div class="side-foot">
+      <button id="pt-projects" role="tab" aria-controls="pv-projects" aria-selected="true" type="button" data-short="P"><span class="lbl">Projects</span></button>
+      <button id="pt-usage" role="tab" aria-controls="pv-usage" aria-selected="false" type="button" data-short="U"><span class="lbl">Usage</span></button>
+      <button id="pt-settings" role="tab" aria-controls="pv-settings" aria-selected="false" type="button" data-short="S"><span class="lbl">Settings</span></button>
+      <button id="pt-ideas" role="tab" aria-controls="pv-ideas" aria-selected="false" type="button" data-short="I"><span class="lbl">Ideas</span></button>
     </div>
+  </div>
+</nav>
+<div class="side-scrim" id="side-scrim" hidden></div>
+<div class="panel-in">
+  <div class="panel-bar">
+    <button class="btn sm" id="menu" type="button" aria-label="Open the list of pages" aria-controls="side">☰ Pages</button>
+    <h2 class="page-title" id="page-title"></h2>
     <button class="link" id="panel-close" type="button">Back to chat</button>
   </div>
   <p class="small muted" id="panel-sub"></p>
@@ -304,7 +336,7 @@ kbd{font-family:var(--mono);font-size:var(--size-small);border:1px solid var(--l
     <p class="hint" id="sec-note"></p>
   </div>
   <div class="row"><button class="link" id="notif" type="button" hidden>Turn on notifications</button><button class="link" id="forget" type="button">Disconnect this device</button></div>
-  <p class="hint" id="app-version">App version 41, 5 December 2026: no scrollbar on the project tabs.</p>
+  <p class="hint" id="app-version">App version 42, 5 December 2026: a sidebar.</p>
 </div></section>
 
 <script src="app.js"></script>

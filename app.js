@@ -617,32 +617,27 @@ async function askMissing(){
   kPut('asked-missing', Date.now());
   try{ await send('', {control:'resend', kinds:missing}) }catch(e){}
 }
-// A soft fade at an edge shows there are more project tabs to scroll to.
-function edges(){ const b = $('ptabs'); b.classList.toggle('more-left', b.scrollLeft > 2); b.classList.toggle('more-right', b.scrollLeft + b.clientWidth < b.scrollWidth - 2) }
-$('ptabs').addEventListener('scroll', edges, {passive:true}); window.addEventListener('resize', edges);
-// With no scrollbar, the strip still scrolls by trackpad and touch, by an ordinary mouse wheel, and by dragging
-// with a mouse; a drag never counts as a click on a tab.
-{ const b = $('ptabs'); let x0 = 0, s0 = 0, moved = false, down = false;
-  b.addEventListener('wheel', e => { if(Math.abs(e.deltaY) > Math.abs(e.deltaX) && b.scrollWidth > b.clientWidth){ e.preventDefault(); b.scrollLeft += e.deltaY } }, {passive:false});
-  b.addEventListener('pointerdown', e => { if(e.pointerType !== 'mouse' || e.button !== 0) return; down = true; moved = false; x0 = e.clientX; s0 = b.scrollLeft });
-  b.addEventListener('pointermove', e => { if(!down) return; const d = e.clientX - x0; if(!moved && Math.abs(d) > 5){ moved = true; b.classList.add('dragging'); b.setPointerCapture(e.pointerId) } if(moved) b.scrollLeft = s0 - d });
-  const end = () => { down = false; b.classList.remove('dragging') };
-  b.addEventListener('pointerup', end); b.addEventListener('pointercancel', end);
-  b.addEventListener('click', e => { if(moved){ e.preventDefault(); e.stopPropagation(); moved = false } }, true);
-}
+// The sidebar: collapsible on a wide screen (remembered on this device), a drawer on a phone.
+function closeSide(){ $('side').classList.remove('open'); $('side-scrim').hidden = true }
+$('menu').onclick = () => { $('side').classList.add('open'); $('side-scrim').hidden = false; const s = $('side').querySelector('[aria-selected=true]'); (s || $('pt-projects')).focus() };
+$('side-scrim').onclick = closeSide;
+document.addEventListener('keydown', e => { if(e.key === 'Escape' && $('side').classList.contains('open')){ closeSide(); $('menu').focus() } });
+const setCollapsed = c => { $('side').classList.toggle('collapsed', c); $('side-toggle').textContent = c ? '»' : '«'; const t = c ? 'Expand the sidebar' : 'Collapse the sidebar'; $('side-toggle').title = t; $('side-toggle').setAttribute('aria-label', t) };
+try{ setCollapsed(localStorage.getItem('side-collapsed') === '1') }catch(e){}
+$('side-toggle').onclick = () => { const c = !$('side').classList.contains('collapsed'); setCollapsed(c); try{ localStorage.setItem('side-collapsed', c ? '1' : '0') }catch(e){} };
 function projectTabs(){
-  const box = $('ptabs'), rows = snaps.projects ? snaps.projects.items : [], keep = box.scrollLeft;
+  const box = $('ptabs'), rows = snaps.projects ? snaps.projects.items : [], keep = box.scrollTop;
   box.textContent = '';
   for(const r of rows.filter(x => x.id !== 'app')){
-    const b = el('button', 'ptab'); b.append(dot(r), r.name); b.type = 'button'; b.setAttribute('role', 'tab'); b.setAttribute('aria-controls', 'pv-projects');
+    const b = el('button', 'ptab'); b.title = r.name + ' · ' + DOT_WORDS[activity(r)]; b.append(dot(r), el('span', 'lbl', r.name)); b.type = 'button'; b.setAttribute('role', 'tab'); b.setAttribute('aria-controls', 'pv-projects');
     b.setAttribute('aria-selected', String(tab === 'projects' && projSel === r.id));
     const n = openCards().filter(c => cardProject(c) === r.id).length; if(n) b.append(el('span', 'n hot', String(n)));
-    b.onclick = () => { if(chatPlace !== 'home') placeChat('home'); tab = 'projects'; projSel = r.id; othering = noting = null; note(''); lastSig = ''; drawPanel() };
+    b.onclick = () => { if(chatPlace !== 'home') placeChat('home'); tab = 'projects'; projSel = r.id; othering = noting = null; note(''); lastSig = ''; closeSide(); drawPanel() };
     box.append(b);
   }
-  box.scrollLeft = keep; edges();
-  const sel = box.querySelector('[aria-selected=true]'); if(sel && (sel.offsetLeft < box.scrollLeft || sel.offsetLeft + sel.offsetWidth > box.scrollLeft + box.clientWidth)) sel.scrollIntoView({block:'nearest', inline:'nearest'});
-  $('pt-projects').textContent = 'Projects';
+  box.scrollTop = keep;
+  const sel = box.querySelector('[aria-selected=true]'); if(sel) sel.scrollIntoView({block:'nearest'});
+
 }
 function drawPanel(tick){
   try{
@@ -650,6 +645,8 @@ function drawPanel(tick){
     const waiting = openCards().length, running = snaps.work ? snaps.work.items.length : 0;
     $('panel-open').textContent = 'Projects' + (waiting ? ' · ' + waiting + ' waiting on you' : '') + (running ? ' · ' + running + ' running' : '') + ' · Usage · Settings · Ideas';
     for(const t of ['chat','projects','usage','ideas','settings']){ $('pt-'+t).setAttribute('aria-selected', String(t === tab && !(t === 'projects' && projSel !== 'overview'))); $('pv-'+t).hidden = t !== tab }
+    const pr = snaps.projects && snaps.projects.items.find(x => x.id === projSel);
+    $('page-title').textContent = tab === 'chat' ? 'Chat' : tab === 'projects' ? (pr && projSel !== 'overview' ? pr.title : 'Projects') : tab.charAt(0).toUpperCase() + tab.slice(1);
     $('panel').classList.toggle('on-chat', tab === 'chat'); if(tab === 'chat' && !$('pv-chat').hidden && chatPlace === 'tab' && !drawPanel.wasChat) toBottom(); drawPanel.wasChat = tab === 'chat';
     if(tab === 'chat'){ $('panel-sub').textContent = ''; return }
     const src = tab === 'projects' ? snaps.projects : tab === 'usage' ? snaps.usage : tab === 'ideas' ? snaps.ideas : snaps.settings, when = src && (Date.parse(src.updated) || src.at);
@@ -662,8 +659,8 @@ function drawPanel(tick){
     if(tab === 'usage') drawUsage(root); else if(tab === 'ideas') drawIdeas(root); else if(tab === 'projects') drawProjects(root); else drawSettings(root);
   }catch(e){ lastSig = ''; try{ $('pv-'+tab).textContent = 'This view could not be drawn. The chat still works; tell Sid.' }catch(x){} }
 }
-for(const t of ['chat','projects','usage','ideas','settings']) $('pt-'+t).onclick = () => { if(t === 'chat' && tab !== 'chat') beforeChat = {tab, projSel}; tab = t; placeChat(t === 'chat' ? 'tab' : 'home'); if(t === 'projects') projSel = 'overview'; othering = noting = null; note(''); drawPanel() };
-$('panel-open').onclick = () => { $('panel').classList.add('open'); drawPanel(); $('pt-'+tab).focus() };
+for(const t of ['chat','projects','usage','ideas','settings']) $('pt-'+t).onclick = () => { closeSide(); if(t === 'chat' && !wide.matches){ $('panel').classList.remove('open'); $('panel-open').focus(); return } if(t === 'chat' && tab !== 'chat') beforeChat = {tab, projSel}; tab = t; placeChat(t === 'chat' ? 'tab' : 'home'); if(t === 'projects') projSel = 'overview'; othering = noting = null; note(''); drawPanel() };
+$('panel-open').onclick = () => { $('panel').classList.add('open'); drawPanel(); $('menu').focus() };
 $('panel-close').onclick = () => { $('panel').classList.remove('open'); $('panel-open').focus() };
 // Times so far and "updated" move on by themselves, unless the owner is typing in the panel.
 setInterval(() => { if(!document.hidden) drawPanel(true) }, 30000);
