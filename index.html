@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; connect-src 'self' https://seal-relay.seal-relay.workers.dev; manifest-src 'self'; worker-src 'self'; form-action 'none'; base-uri 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; connect-src 'self' https://seal-relay.seal-relay.workers.dev; manifest-src 'self'; worker-src 'self'; form-action 'none'; base-uri 'none'; object-src 'none'">
 <meta name="referrer" content="no-referrer">
 <title>Sid</title>
 <link rel="manifest" href="manifest.webmanifest">
@@ -232,6 +232,12 @@ textarea.field{min-height:110px;resize:vertical}
   .chat-host{height:calc(100dvh - 100px);min-height:360px;border:1px solid var(--line);border-radius:var(--radius-m);background:var(--surface);overflow:hidden}
   .chat-host .app{height:100%;padding:0}
 }
+.attach{font-size:var(--size-small);min-height:var(--tap)}
+.pending,.files{display:flex;flex-wrap:wrap;gap:var(--gap-s);padding:0 var(--gap-s)}
+.file{display:flex;flex-direction:column;gap:var(--gap-xs);font-size:var(--size-small);color:var(--text-muted);max-width:160px}
+.file img{max-width:160px;max-height:120px;border-radius:var(--radius-s);object-fit:cover;border:1px solid var(--line)}
+.msg.owner .files{justify-content:flex-end;padding:0}
+.composer.drop{outline:2px dashed var(--focus);outline-offset:2px}
 .newdot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--live-dot);margin-left:var(--gap-xs);vertical-align:middle}
 kbd{font-family:var(--mono);font-size:var(--size-small);border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;padding:0 4px;background:var(--surface-raised)}
 </style>
@@ -285,7 +291,10 @@ kbd{font-family:var(--mono);font-size:var(--size-small);border:1px solid var(--l
     <form class="composer" id="composer" autocomplete="off">
       <label for="input" class="vh">Message Sid</label>
       <textarea id="input" rows="1" placeholder="Message Sid" spellcheck="true"></textarea>
+      <div class="pending" id="pending" hidden></div>
       <div class="tools">
+        <button class="link attach" id="attach" type="button" hidden aria-label="Attach files">Attach</button>
+        <input type="file" id="file" multiple hidden>
         <label class="toggle"><input type="checkbox" id="urgent"> Urgent</label>
         <button class="send" id="send" type="submit" disabled>Send</button>
       </div>
@@ -336,7 +345,7 @@ kbd{font-family:var(--mono);font-size:var(--size-small);border:1px solid var(--l
     <p class="hint" id="sec-note"></p>
   </div>
   <div class="row"><button class="link" id="notif" type="button" hidden>Turn on notifications</button><button class="link" id="forget" type="button">Disconnect this device</button></div>
-  <p class="hint" id="app-version">App version 42, 5 December 2026: a sidebar.</p>
+  <p class="hint" id="app-version">App version 43, 5 December 2026: attach files.</p>
 </div></section>
 
 <script src="app.js"></script>

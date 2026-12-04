@@ -95,10 +95,11 @@ function show(m, mine, restored){
   if(mine && !m.shown) m.shown = shownFor(m);
   if(mine && m.control === 'answer' && typeof m.card === 'string' && typeof m.v === 'string' && typeof m.choice === 'string'){ answered[m.card] = {v:m.v, choice:m.choice, note:str(m.note, 2000), at:Date.parse(m.at) || Date.now()}; if(!restored_){ kPut('answered', answered); drawPanel() } }
   if(mine && m.control === 'confirm'){ for(const it of (Array.isArray(m.items) ? m.items : [m])) if(isObj(it) && typeof it.card === 'string' && answered[it.card] && answered[it.card].v === it.v) answered[it.card].confirmed = true; if(!restored_){ kPut('answered', answered); drawPanel() } }
+  if(!mine && Array.isArray(m.caps) && (Date.parse(m.at) || 0) >= capsAt){ capsAt = Date.parse(m.at) || 0; sidCaps = m.caps.filter(x => typeof x === 'string'); if(!restored_) kPut('caps', {at:m.at, caps:sidCaps}); attachUI() }
   // Answers, confirmations and idea changes update the panel; they are not part of the conversation (owner, 5 Dec).
   if(mine && QUIET.includes(m.control)) return;
   const statusOnly = !mine && m.value === '' && m.status && typeof m.receipt !== 'string';
-  if(!restored && !statusOnly) chatPut({id:m.id, mine:!!mine, at:m.at, value:m.value, urgent:!!m.urgent, control:m.control||null, receipt:typeof m.receipt==='string'?m.receipt:null, status:m.status||null, doing:typeof m.doing==='string'?m.doing:null, eta:m.eta===undefined?null:m.eta, since:typeof m.since==='string'?m.since:null, shown:m.shown||null, ok:false});
+  if(!restored && !statusOnly) chatPut({id:m.id, mine:!!mine, at:m.at, value:m.value, urgent:!!m.urgent, control:m.control||null, receipt:typeof m.receipt==='string'?m.receipt:null, status:m.status||null, doing:typeof m.doing==='string'?m.doing:null, eta:m.eta===undefined?null:m.eta, since:typeof m.since==='string'?m.since:null, shown:m.shown||null, files:mine && Array.isArray(m.localFiles) ? m.localFiles : null, ok:false});
   if(!mine && (m.status === 'idle' || m.status === 'busy')){
     const t = Date.parse(m.at) || 0;
     if(t >= latestState){ latestState = t;
@@ -124,6 +125,8 @@ function show(m, mine, restored){
   if(m.urgent || m.control === 'stop') el.classList.add('urgent');
   const body = document.createElement('div'); body.className = 'body';
   body.textContent = m.control === 'stop' ? 'Stop requested' : (m.shown || m.value); el.appendChild(body);
+  if(!m.value && !m.shown && m.control !== 'stop') body.hidden = true;
+  if(Array.isArray(m.localFiles) && m.localFiles.length) el.insertBefore(filesView(m.localFiles), body);
   const meta = document.createElement('div'); meta.className = 'meta';
   meta.textContent = (m.urgent ? 'Urgent · ' : '') + (t ? new Date(t).toLocaleString('en-NZ',{weekday:'short',hour:'numeric',minute:'2-digit'}) : '');
   el.appendChild(meta);
@@ -168,8 +171,9 @@ async function restore(){
   if(restored) return; restored = true;
   const all = (await chatAll()).filter(r => Date.now() - (Date.parse(r.at)||0) < KEEP);
   all.sort((a,b) => (Date.parse(a.at)||0) - (Date.parse(b.at)||0));
-  for(const r of all) if(!(r.mine && QUIET.includes(r.control))) show({id:r.id, at:r.at, value:r.value, urgent:r.urgent, control:r.control, receipt:r.receipt||undefined, status:r.status||undefined, doing:r.doing||undefined, eta:r.eta===null?undefined:r.eta, since:r.since||undefined, shown:r.shown||undefined}, r.mine, true);
+  for(const r of all) if(!(r.mine && QUIET.includes(r.control))) show({id:r.id, at:r.at, value:r.value, urgent:r.urgent, control:r.control, receipt:r.receipt||undefined, status:r.status||undefined, doing:r.doing||undefined, eta:r.eta===null?undefined:r.eta, since:r.since||undefined, shown:r.shown||undefined, localFiles:r.files||undefined}, r.mine, true);
   for(const r of all) if(r.ok){ const el=$('log').querySelector('[data-id="'+CSS.escape(r.id)+'"]'); if(el) markReceived(el) }
+  const cp = await kGet('caps'); if(cp && Array.isArray(cp.caps) && (Date.parse(cp.at) || 0) >= capsAt){ capsAt = Date.parse(cp.at) || 0; sidCaps = cp.caps; attachUI() }
   const st = await kGet('state'); if(st && st.at) show({id:'state-'+st.at, from:'sid', at:st.at, value:'', status:st.status, doing:st.doing, since:st.since, step:st.step, light:st.light}, false, true);
   try{
     for(const k of Object.keys(snaps)){ const v = await kGet('snap-'+k); if(v && !snaps[k] && Array.isArray(v.items)) snaps[k] = {at:Number(v.at)||0, updated:v.updated, ...clean(k, v.items, v), settings:k === 'settings' ? cleanSettings(v.settings) : null, usage:k === 'usage' ? cleanUsage(v.usage) : null} }
@@ -185,23 +189,110 @@ async function start(){ if(!saved) return; live = true; const g = ++gen; await r
 function stop(){ live = false; gen++ }
 function clearLog(){ stop(); seen.clear(); receipts.clear(); [...$('log').querySelectorAll('.msg')].forEach(x=>x.remove()); $('empty').hidden=false }
 
-async function send(value, extra, shown){
+async function send(value, extra, shown, localFiles){
   // The envelope's own fields come last, so nothing in `extra` can replace the message's id or direction.
   const body = {...(extra||{}), from:'owner', to:'sid', at:new Date().toISOString(), for:'chat', id:newId(), value};
   const c = SEND3 ? await seal3('SID3|chat|owner>sid', body) : await sealWith('SID2|chat|owner>sid', body);
-  await post(c); show(shown ? {...body, shown} : body, true);
+  await post(c); show({...body, ...(shown ? {shown} : {}), ...(localFiles ? {localFiles} : {})}, true);
 }
 // Composer: grows with the text; Enter sends, Shift-Enter adds a line.
-function fit(){const i=$('input');i.style.height='auto';i.style.height=Math.min(i.scrollHeight, window.innerHeight*0.4)+'px';$('send').disabled=!i.value.trim()}
+function fit(){const i=$('input');i.style.height='auto';i.style.height=Math.min(i.scrollHeight, window.innerHeight*0.4)+'px';$('send').disabled=!i.value.trim() && !pending.length || uploading}
 $('input').addEventListener('input', fit);
 $('input').addEventListener('keydown', e => { if(e.key==='Enter' && !e.shiftKey && !e.isComposing){ e.preventDefault(); $('composer').requestSubmit() } });
 $('composer').addEventListener('submit', async e => {
-  e.preventDefault(); const v = $('input').value; if(!v.trim() || !saved) return;
+  e.preventDefault(); const v = $('input').value; if((!v.trim() && !pending.length) || !saved || uploading) return;
+  if(pending.length){ await sendFiles(v); return }
   const urgent = $('urgent').checked; $('input').value=''; $('urgent').checked=false; fit();
   try{ await send(v, urgent ? {urgent:true} : null); status('') }
   catch(err){ if(!$('input').value){ $('input').value=v; $('urgent').checked=urgent; fit() } status('Not sent: '+(err.message||'an error')+'. Your message is back in the box; try again, or email sid@sidnetski.com.', true) }
   finally{ $('input').focus() }
 });
+// ---- Attachments (owner, 5 December): files sealed on this device in 1 MiB chunks, sent through the relay. ----
+// Design: seal-relay docs/attachments.md. Offered only while Sid's latest status says it can take them ("files1").
+let sidCaps = [], capsAt = 0, pending = [], uploading = null;
+const MIB = 1048576, MAX_FILES = 5, MAX_SIZE = 10 * MIB;
+function attachUI(){ const on = sidCaps.includes('files1'); $('attach').hidden = !on; if(!on && !uploading){ pending = []; drawPending() } fit() }
+const kb = n => n < 1024 ? n + ' bytes' : n < MIB ? Math.round(n / 1024) + ' KB' : (n / MIB).toFixed(1) + ' MB';
+function addFiles(list){
+  if(!sidCaps.includes('files1') || uploading) return;
+  for(const f of list){
+    if(pending.length >= MAX_FILES){ status('At most ' + MAX_FILES + ' files at a time.', true); break }
+    if(f.size > MAX_SIZE){ status('"' + f.name + '" is ' + kb(f.size) + '; the limit is 10 MB a file.', true); continue }
+    pending.push({file:f, url:/^image\//.test(f.type) ? URL.createObjectURL(f) : ''});
+  }
+  drawPending(); fit();
+}
+function filesView(files){
+  const box = document.createElement('div'); box.className = 'files';
+  for(const f of files){
+    const item = document.createElement('div'); item.className = 'file';
+    if(f.blob && /^image\//.test(f.type)){ const img = document.createElement('img'); img.alt = f.name; img.src = URL.createObjectURL(f.blob); item.appendChild(img) }
+    const cap = document.createElement('span'); cap.textContent = f.name + ' · ' + kb(f.size); item.appendChild(cap);
+    box.appendChild(item);
+  }
+  return box;
+}
+function drawPending(){
+  const box = $('pending'); box.textContent = ''; box.hidden = !pending.length;
+  pending.forEach((p, i) => {
+    const item = document.createElement('div'); item.className = 'file';
+    if(p.url){ const img = document.createElement('img'); img.src = p.url; img.alt = p.file.name; item.appendChild(img) }
+    const cap = document.createElement('span'); cap.textContent = p.file.name + ' · ' + kb(p.file.size); item.appendChild(cap);
+    if(!uploading){ const x = document.createElement('button'); x.type = 'button'; x.className = 'link'; x.textContent = 'Remove'; x.setAttribute('aria-label', 'Remove ' + p.file.name);
+      x.onclick = () => { if(p.url) URL.revokeObjectURL(p.url); pending.splice(i, 1); drawPending(); fit() }; item.appendChild(x) }
+    box.appendChild(item);
+  });
+  if(uploading){ const c = document.createElement('button'); c.type = 'button'; c.className = 'link'; c.textContent = 'Cancel'; c.onclick = () => { uploading.cancelled = true }; box.appendChild(c) }
+}
+async function sealChunk(id, i, n, bytes){
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM', iv, additionalData:enc.encode('SID3|file|owner>sid|' + id + '|' + i + '|' + n)}, await chatKey(), bytes));
+  const out = new Uint8Array(12 + ct.length); out.set(iv, 0); out.set(ct, 12); return out;
+}
+async function putChunk(id, i, n, body, job){
+  const waits = [10000, 30000, 60000];
+  for(let attempt = 0; ; attempt++){
+    if(job.cancelled) throw new Error('cancelled');
+    let r; try{ r = await fetch(RELAY + '/f?to=sid&id=' + id + '&i=' + i + '&of=' + n, {method:'PUT', headers:{'content-type':'application/octet-stream', 'x-seal-token':await tok()}, body}) }catch(e){ r = null }
+    if(r && r.ok) return;
+    if(r && r.status === 413) throw new Error('a piece was too large (a fault in the app)');
+    if(r && r.status === 429){ const j = await r.json().catch(() => ({})); if(j.error === 'queue full') throw new Error('the relay is full; try again in an hour') }
+    if(attempt >= 3) throw new Error(r ? 'the relay answered ' + r.status : 'the relay could not be reached');
+    await new Promise(res => setTimeout(res, r && r.status === 429 ? waits[Math.min(attempt, 2)] : 2000 * (attempt + 1)));
+  }
+}
+async function sendFiles(text){
+  const job = uploading = {cancelled:false}, sent = [], local = [], urgent = $('urgent').checked;
+  drawPending(); fit();
+  const total = pending.reduce((a, p) => a + Math.max(1, Math.ceil(p.file.size / MIB)), 0); let done = 0;
+  try{
+    for(const p of pending){
+      const buf = new Uint8Array(await p.file.arrayBuffer()), id = hex(crypto.getRandomValues(new Uint8Array(16))), n = Math.max(1, Math.ceil(buf.length / MIB));
+      sent.push(id);
+      for(let i = 0; i < n; i++){
+        await putChunk(id, i, n, await sealChunk(id, i, n, buf.subarray(i * MIB, Math.min(buf.length, (i + 1) * MIB))), job);
+        status('Sending files: ' + Math.round(++done / total * 100) + '%');
+      }
+      const sha = hex(new Uint8Array(await crypto.subtle.digest('SHA-256', buf)));
+      local.push({id, name:p.file.name.slice(0, 200), type:p.file.type || 'application/octet-stream', size:buf.length, chunks:n, sha256:sha, blob:p.file});
+    }
+    // `at` is stamped now, after the last piece is acknowledged: Sid refuses a message older than 10 minutes.
+    const files = local.map(({blob, ...f}) => f);
+    await send(text, {files, ...(urgent ? {urgent:true} : {})}, null, local);
+    $('input').value = ''; $('urgent').checked = false; pending.forEach(p => p.url && URL.revokeObjectURL(p.url)); pending = []; status('');
+  }catch(err){
+    for(const id of sent) fetch(RELAY + '/f?to=sid&id=' + id, {method:'DELETE', headers:{'x-seal-token':await tok()}}).catch(() => {});
+    status(job.cancelled ? 'Not sent: cancelled.' : 'Not sent: ' + (err.message || 'an error') + '. Your files and message are still here; try again.', !job.cancelled);
+  }finally{ uploading = null; drawPending(); fit(); $('input').focus() }
+}
+$('attach').onclick = () => $('file').click();
+$('file').onchange = () => { addFiles([...$('file').files]); $('file').value = '' };
+$('input').addEventListener('paste', e => { const fs = [...(e.clipboardData ? e.clipboardData.files : [])]; if(fs.length && sidCaps.includes('files1')){ e.preventDefault(); addFiles(fs) } });
+for(const t of [$('composer'), $('log')]){
+  t.addEventListener('dragover', e => { if(sidCaps.includes('files1') && e.dataTransfer && [...e.dataTransfer.types].includes('Files')){ e.preventDefault(); $('composer').classList.add('drop') } });
+  t.addEventListener('dragleave', () => $('composer').classList.remove('drop'));
+  t.addEventListener('drop', e => { $('composer').classList.remove('drop'); if(e.dataTransfer && e.dataTransfer.files.length && sidCaps.includes('files1')){ e.preventDefault(); addFiles([...e.dataTransfer.files]) } });
+}
 $('stop').onclick = async () => {
   if(!saved) return; $('stop').disabled = true;
   try{ await send('', {control:'stop'}); status('Stop sent. Sid stops at once and reports.') }
