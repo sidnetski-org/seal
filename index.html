@@ -173,16 +173,17 @@ textarea.field{min-height:110px;resize:vertical}
 <aside class="panel" id="panel" aria-label="Decide, Work and Ideas"><div class="panel-in">
   <div class="panel-bar">
     <div class="seg" role="tablist">
-      <button id="pt-decide" role="tab" aria-selected="true" type="button">Decide<span class="n" id="pn-decide"></span></button>
-      <button id="pt-work" role="tab" aria-selected="false" type="button">Work<span class="n" id="pn-work"></span></button>
-      <button id="pt-ideas" role="tab" aria-selected="false" type="button">Ideas</button>
+      <button id="pt-decide" role="tab" aria-controls="pv-decide" aria-selected="true" type="button">Decide<span class="n" id="pn-decide"></span></button>
+      <button id="pt-work" role="tab" aria-controls="pv-work" aria-selected="false" type="button">Work<span class="n" id="pn-work"></span></button>
+      <button id="pt-ideas" role="tab" aria-controls="pv-ideas" aria-selected="false" type="button">Ideas</button>
     </div>
     <button class="link" id="panel-close" type="button">Back to chat</button>
   </div>
   <p class="small muted" id="panel-sub"></p>
-  <div id="pv-decide" class="pv"></div>
-  <div id="pv-work" class="pv" hidden></div>
-  <div id="pv-ideas" class="pv" hidden></div>
+  <p class="status" id="panel-status" role="status" style="text-align:left;margin:0"></p>
+  <div id="pv-decide" class="pv" role="tabpanel" aria-labelledby="pt-decide"></div>
+  <div id="pv-work" class="pv" role="tabpanel" aria-labelledby="pt-work" hidden></div>
+  <div id="pv-ideas" class="pv" role="tabpanel" aria-labelledby="pt-ideas" hidden></div>
 </div></aside>
 <div class="app">
   <header><div class="col bar">
@@ -252,7 +253,7 @@ textarea.field{min-height:110px;resize:vertical}
     <p class="hint" id="sec-note"></p>
   </div>
   <div class="row"><button class="link" id="notif" type="button" hidden>Turn on notifications</button><button class="link" id="forget" type="button">Disconnect this device</button></div>
-  <p class="hint">App version 21, 4 December 2026: Decide, Work and Ideas.</p>
+  <p class="hint">App version 22, 4 December 2026: Decide, Work and Ideas, after review.</p>
 </div></section>
 
 <script src="app.js"></script>

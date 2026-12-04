@@ -88,9 +88,11 @@ function status(text, bad){
 }
 function nearBottom(){const m=$('main');return m.scrollHeight-m.scrollTop-m.clientHeight<80}
 function show(m, mine, restored){
+  const restored_ = restored;
   if(seen.has(m.id)) return; seen.add(m.id);
   if(!mine && typeof m.snapshot === 'string'){ takeSnapshot(m); return }
   if(mine && !m.shown) m.shown = shownFor(m);
+  if(mine && m.control === 'answer' && typeof m.card === 'string' && typeof m.v === 'string' && typeof m.choice === 'string'){ answered[m.card] = {v:m.v, choice:m.choice}; if(!restored_) kPut('answered', answered); if(!restored_) drawPanel() }
   const statusOnly = !mine && m.value === '' && m.status && typeof m.receipt !== 'string';
   if(!restored && !statusOnly) chatPut({id:m.id, mine:!!mine, at:m.at, value:m.value, urgent:!!m.urgent, control:m.control||null, receipt:typeof m.receipt==='string'?m.receipt:null, status:m.status||null, doing:typeof m.doing==='string'?m.doing:null, eta:m.eta===undefined?null:m.eta, since:typeof m.since==='string'?m.since:null, shown:m.shown||null, ok:false});
   if(!mine && (m.status === 'idle' || m.status === 'busy')){
@@ -164,8 +166,12 @@ async function restore(){
   for(const r of all) show({id:r.id, at:r.at, value:r.value, urgent:r.urgent, control:r.control, receipt:r.receipt||undefined, status:r.status||undefined, doing:r.doing||undefined, eta:r.eta===null?undefined:r.eta, since:r.since||undefined, shown:r.shown||undefined}, r.mine, true);
   for(const r of all) if(r.ok){ const el=$('log').querySelector('[data-id="'+CSS.escape(r.id)+'"]'); if(el) markReceived(el) }
   const st = await kGet('state'); if(st && st.at) show({id:'state-'+st.at, from:'sid', at:st.at, value:'', status:st.status, doing:st.doing, since:st.since, step:st.step, light:st.light}, false, true);
-  for(const k of Object.keys(snaps)){ const v = await kGet('snap-'+k); if(v && !snaps[k]) snaps[k] = v }
-  answered = (await kGet('answered')) || {}; drawPanel();
+  try{
+    for(const k of Object.keys(snaps)){ const v = await kGet('snap-'+k); if(v && !snaps[k] && Array.isArray(v.items)) snaps[k] = {at:Number(v.at)||0, updated:v.updated, ...clean(k, v.items, v)} }
+    const a = await kGet('answered'); if(a && typeof a === 'object') for(const id of Object.keys(a)) if(a[id] && typeof a[id].v === 'string' && !answered[id]) answered[id] = {v:a[id].v, choice:String(a[id].choice)};
+    const pp = await kGet('partial'); if(pp && typeof pp === 'object') for(const key of Object.keys(pp)) if(!partial[key]) partial[key] = pp[key];
+  }catch(e){}
+  drawPanel();
   const s = await kGet('seq'); if(s && typeof s.sid==='number' && typeof s.owner==='number') seq = s;
   $('main').scrollTop = $('main').scrollHeight;
 }
@@ -173,10 +179,10 @@ async function start(){ if(!saved) return; live = true; const g = ++gen; await r
 function stop(){ live = false; gen++ }
 function clearLog(){ stop(); seen.clear(); receipts.clear(); [...$('log').querySelectorAll('.msg')].forEach(x=>x.remove()); $('empty').hidden=false }
 
-async function send(value, extra){
+async function send(value, extra, shown){
   const body = {from:'owner', to:'sid', at:new Date().toISOString(), for:'chat', id:newId(), value, ...(extra||{})};
   const c = SEND3 ? await seal3('SID3|chat|owner>sid', body) : await sealWith('SID2|chat|owner>sid', body);
-  await post(c); show(body, true);
+  await post(c); show(shown ? {...body, shown} : body, true);
 }
 // Composer: grows with the text; Enter sends, Shift-Enter adds a line.
 function fit(){const i=$('input');i.style.height='auto';i.style.height=Math.min(i.scrollHeight, window.innerHeight*0.4)+'px';$('send').disabled=!i.value.trim()}
@@ -199,41 +205,79 @@ $('stop').onclick = async () => {
 // ---- The panel: Decide, Work and Ideas (ai-laptop docs/owner-loop.md) ----
 // Sid sends each as a sealed snapshot that replaces the last one; nothing here is kept in the conversation. The
 // owner's answers and ideas go back as sealed owner messages. Everything is drawn as text, never as markup.
-const snaps = {cards:null, work:null, ideas:null}, partial = {};
-let answered = {}, tab = 'decide', confirming = null, othering = null, noting = null;
+const snaps = {cards:null, work:null, ideas:null}, partial = Object.create(null), answered = Object.create(null);
+let tab = 'decide', confirming = null, othering = null, noting = null, focusNext = false, sending = false, lastSig = '';
 // What the owner has typed in the panel survives a redraw (a new snapshot can arrive mid-sentence).
-const drafts = {};
+const drafts = Object.create(null);
 function keep(input, key){ input.value = drafts[key] || ''; input.addEventListener('input', () => { drafts[key] = input.value }); return input }
 function shownFor(m){
   if(m.control === 'answer') return 'Decision answered: ' + (m.choice === 'other' ? 'something else' : m.choice) + (m.note ? '\n' + m.note : '');
   if(m.control === 'idea') return m.op === 'add' ? 'Idea added: ' + m.title : m.op === 'comment' ? 'Comment on an idea: ' + m.text : m.op === 'order' ? 'Ideas reordered' : 'Idea changed';
   return '';
 }
+// Only well-formed content is kept: anything else is dropped here, so drawing never meets a surprise.
+const isObj = v => v && typeof v === 'object' && !Array.isArray(v);
+function clean(k, items, first){
+  const out = {items:[], next:[], done:[]};
+  for(const it of items){
+    if(!isObj(it)) continue;
+    if(k === 'cards'){
+      if(typeof it.id !== 'string' || typeof it.v !== 'string' || typeof it.question !== 'string' || !Array.isArray(it.options)) continue;
+      const labels = new Set(), options = [];
+      for(const o of it.options){ if(!isObj(o) || typeof o.label !== 'string') continue; const l = o.label.trim().slice(0, 200); if(!l || l.toLowerCase() === 'other' || labels.has(l)) continue; labels.add(l); options.push({label:l, for:str(o.for), against:str(o.against)}) }
+      if(options.length < 2) continue;
+      out.items.push({id:it.id.slice(0, 64), v:it.v.slice(0, 64), kind:str(it.kind, 30), door:it.door === 'two-way' ? 'two-way' : 'one-way', undo:str(it.undo, 300), rec:labels.has(str(it.rec, 200).trim()) ? str(it.rec, 200).trim() : '', question:it.question.slice(0, 600), options, cost_of_waiting:str(it.cost_of_waiting, 300)});
+    } else if(k === 'work'){
+      if(typeof it.title !== 'string') continue;
+      out.items.push({title:it.title.slice(0, 200), kind:['sid','helper','job'].includes(it.kind) ? it.kind : 'sid', since:str(it.since, 40), updated:str(it.updated, 40), stalled:it.stalled === true,
+        steps:(Array.isArray(it.steps) ? it.steps : []).filter(st => isObj(st) && typeof st.text === 'string').slice(0, 40).map(st => ({text:st.text.slice(0, 300), state:['done','current','failed','dropped'].includes(st.state) ? st.state : ''}))});
+    } else {
+      if(typeof it.id !== 'string' || typeof it.title !== 'string') continue;
+      out.items.push({id:it.id.slice(0, 64), title:it.title.slice(0, 120), detail:str(it.detail, 1000), who:['owner','sid','chat'].includes(it.who) ? it.who : 'chat', when:str(it.when, 40), state:str(it.state, 20), why:str(it.why, 300),
+        comments:(Array.isArray(it.comments) ? it.comments : []).filter(c => isObj(c) && typeof c.text === 'string').slice(-10).map(c => ({who:['owner','sid','chat'].includes(c.who) ? c.who : 'chat', text:c.text.slice(0, 600)}))});
+    }
+  }
+  if(k === 'work' && isObj(first)){
+    out.next = (Array.isArray(first.next) ? first.next : []).filter(t => typeof t === 'string').slice(0, 8).map(t => t.slice(0, 200));
+    out.done = (Array.isArray(first.done) ? first.done : []).filter(d => isObj(d) && typeof d.title === 'string').slice(0, 20).map(d => ({title:d.title.slice(0, 200), ended:str(d.ended, 40)}));
+  }
+  return out;
+}
 function takeSnapshot(m){
   const k = m.snapshot; if(!(k in snaps) || typeof m.snap !== 'string') return;
-  const at = Date.parse(m.at) || 0; if(snaps[k] && at < snaps[k].at) return;
-  const parts = Number.isInteger(m.parts) && m.parts > 0 && m.parts <= 20 ? m.parts : 1, part = Number.isInteger(m.part) ? m.part : 1;
-  let p = partial[k]; if(!p || p.snap !== m.snap) p = partial[k] = {snap:m.snap, parts, got:{}};
-  p.got[part] = m; if(Object.keys(p.got).length < p.parts) return;   // keep the old one until every part is here
-  const first = p.got[1] || m, items = [];
-  for(let i = 1; i <= p.parts; i++) if(p.got[i] && Array.isArray(p.got[i].items)) items.push(...p.got[i].items);
-  snaps[k] = {at, items, updated:first.updated || m.at, next:Array.isArray(first.next) ? first.next : [], done:Array.isArray(first.done) ? first.done : []};
-  delete partial[k]; kPut('snap-'+k, snaps[k]);
-  if(k === 'cards'){ const live = new Set(items.map(c => c.id + '|' + c.v)); for(const id of Object.keys(answered)) if(!live.has(id + '|' + answered[id].v)) delete answered[id]; kPut('answered', answered) }
+  const at = Date.parse(m.at) || 0; if((snaps[k] && at < snaps[k].at) || at > Date.now() + 300000) return;   // never older than what is shown, never from the future
+  const parts = m.parts === undefined ? 1 : m.parts, part = m.part === undefined ? 1 : m.part;
+  if(!Number.isInteger(parts) || parts < 1 || parts > 20 || !Number.isInteger(part) || part < 1 || part > parts) return;
+  const key = k + '|' + m.snap.slice(0, 64); let p = partial[key];
+  if(!p || p.parts !== parts) p = partial[key] = {k, parts, at, got:{}};
+  p.got[part] = {items:Array.isArray(m.items) ? m.items : [], updated:m.updated, next:m.next, done:m.done};
+  let whole = true; for(let i = 1; i <= parts; i++) if(!p.got[i]) whole = false;
+  if(!whole){ const keys = Object.keys(partial).filter(x => partial[x].k === k).sort((a, b) => partial[a].at - partial[b].at); while(keys.length > 3) delete partial[keys.shift()]; kPut('partial', partial); return }   // keep the old one until every part is here
+  const items = []; for(let i = 1; i <= parts; i++) items.push(...p.got[i].items);
+  let c; try{ c = clean(k, items, p.got[1]) }catch(e){ delete partial[key]; return }
+  snaps[k] = {at, updated:str(p.got[1].updated, 40) || m.at, ...c};
+  for(const x of Object.keys(partial)) if(partial[x].k === k && partial[x].at <= at) delete partial[x];
+  kPut('partial', partial); kPut('snap-'+k, snaps[k]);
+  if(k === 'cards'){ const live = new Set(c.items.map(x => x.id + '|' + x.v)); for(const id of Object.keys(answered)) if(!live.has(id + '|' + answered[id].v)) delete answered[id]; kPut('answered', answered) }
   drawPanel();
 }
 const el = (tag, cls, text) => { const e = document.createElement(tag); if(cls) e.className = cls; if(text !== undefined && text !== null) e.textContent = String(text); return e };
 const str = (v, n) => typeof v === 'string' ? v.slice(0, n || 600) : '';
 function ago(t){ const s = Math.max(0, Math.floor((Date.now() - t) / 1000)); return s < 60 ? 'just now' : s < 3600 ? Math.floor(s/60) + ' min ago' : s < 86400 ? Math.floor(s/3600) + ' h ago' : new Date(t).toLocaleDateString('en-NZ', {weekday:'short', day:'numeric', month:'short'}) }
 function soFar(since){ const t = Date.parse(since); if(!t) return ''; const min = Math.max(0, Math.floor((Date.now() - t) / 60000)); return min < 1 ? 'just started' : min < 60 ? min + ' min so far' : Math.floor(min/60) + ' h ' + (min%60) + ' min so far' }
-function btn(text, cls, fn){ const b = el('button', 'btn ' + (cls || ''), text); b.type = 'button'; b.onclick = fn; return b }
-async function act(extra, done){
-  try{ await send('', extra); status(done) }
-  catch(err){ status('Not sent: ' + (err.message || 'an error') + '. Try again, or tell Sid in the chat.', true); return false }
+// A button answers only a moment after it was drawn, so a click meant for something that just moved, or the second
+// half of a double-click, does nothing.
+function btn(text, cls, fn){ const b = el('button', 'btn ' + (cls || ''), text), born = Date.now(); b.type = 'button'; b.onclick = () => { if(Date.now() - born >= 400) fn() }; return b }
+function note(text, bad){ const n = $('panel-status'); n.textContent = text || ''; n.classList.toggle('bad', !!bad) }
+async function act(extra, done, shown){
+  if(sending) return false; sending = true; note('Sending…');
+  try{ await send('', extra, shown); note(done) }
+  catch(err){ note('Not sent: ' + (err.message || 'an error') + '. Try again, or tell Sid in the chat.', true); return false }
+  finally{ sending = false }
   return true;
 }
 function drawDecide(root){
-  const cards = snaps.cards ? snaps.cards.items.filter(c => c && typeof c.id === 'string' && Array.isArray(c.options)) : [];
+  const cards = snaps.cards ? snaps.cards.items : [];
   if(!snaps.cards){ root.append(el('p', 'muted', 'Decisions Sid needs from you will show here.')); return }
   if(!cards.length){ root.append(el('p', 'muted', 'Nothing is waiting on you.')); return }
   for(const c of cards){
@@ -241,7 +285,7 @@ function drawDecide(root){
     const head = el('div', 'prow spread'); head.append(el('h3', '', str(c.question)));
     const tags = el('div', 'prow'); if(c.kind){ const k = str(c.kind, 30); tags.append(el('span', 'tag', k.charAt(0).toUpperCase() + k.slice(1))) }
     tags.append(el('span', 'tag' + (oneWay ? ' bad' : ''), oneWay ? 'Cannot be undone easily' : 'Easily undone')); head.append(tags); card.append(head);
-    const rec = el('p', 'rec'); const b = el('strong', '', 'Sid recommends: ' + str(c.rec, 200) + '.'); rec.append(b);
+    const rec = el('p', 'rec'); const b = el('strong', '', c.rec ? 'Sid recommends: ' + c.rec + '.' : 'Sid gave no recommendation.'); rec.append(b);
     if(c.undo) rec.append(' Undo: ' + str(c.undo, 300)); card.append(rec);
     const table = el('table', 'opts'), th = el('thead'), hr = el('tr'); ['Option','For','Against'].forEach(h => hr.append(el('th', '', h))); th.append(hr); table.append(th);
     const tb = el('tbody'); for(const o of c.options){ const tr = el('tr'), td = el('td'); td.append(el('strong', '', str(o.label, 200))); if(o.label === c.rec) td.append(' (recommended)');
@@ -249,37 +293,38 @@ function drawDecide(root){
     table.append(tb); card.append(table);
     card.append(el('p', 'small muted', 'Waits for you.' + (c.cost_of_waiting ? ' Cost of waiting: ' + str(c.cost_of_waiting, 300) : '')));
     const done = answered[c.id];
-    if(done && done.v === c.v){ card.append(el('p', '', 'You answered: ' + (done.choice === 'other' ? 'something else' : done.choice) + '. Sid will confirm in the chat.')) }
-    else if(confirming && confirming.id === c.id){
+    if(done && done.v === c.v){ const row = el('div', 'prow'); row.append(el('span', '', 'You answered: ' + (done.choice === 'other' ? 'something else' : done.choice) + '. Sid will confirm in the chat.'), btn('Answer again', 'sm', () => { delete answered[c.id]; kPut('answered', answered); drawPanel() })); card.append(row) }
+    else if(confirming && confirming.id === c.id && confirming.v === c.v && c.options.some(o => o.label === confirming.choice)){
       const row = el('div', 'prow'); row.append(el('span', '', 'This cannot be undone easily.'),
         btn('Confirm: ' + confirming.choice, 'primary', () => answer(c, confirming.choice, '')), btn('Cancel', '', () => { confirming = null; drawPanel() })); card.append(row);
-    } else if(othering === c.id){
+    } else if(othering && othering.id === c.id && othering.v === c.v){
       const ta = el('textarea', 'field'); ta.placeholder = 'Suggest something else, or ask for more information or a deep dive'; ta.maxLength = 2000; keep(ta, 'other-'+c.id);
       const row = el('div', 'prow'); row.append(btn('Send', 'primary', () => { const v = ta.value.trim(); if(v) answer(c, 'other', v); else ta.focus() }), btn('Cancel', '', () => { othering = null; drawPanel() }));
-      card.append(ta, row); setTimeout(() => ta.focus(), 0);
+      card.append(ta, row); if(focusNext){ focusNext = false; setTimeout(() => ta.focus(), 0) }
     } else {
       const row = el('div', 'prow');
-      for(const o of c.options){ const label = str(o.label, 200); row.append(btn(label, label === c.rec ? 'primary' : '', () => { if(oneWay){ confirming = {id:c.id, choice:label}; othering = null; drawPanel() } else answer(c, label, '') })) }
-      row.append(btn('Other…', '', () => { othering = c.id; confirming = null; drawPanel() })); card.append(row);
+      for(const o of c.options){ const label = str(o.label, 200); row.append(btn(label, label === c.rec ? 'primary' : '', () => { if(oneWay){ confirming = {id:c.id, v:c.v, choice:label}; othering = null; drawPanel() } else answer(c, label, '') })) }
+      row.append(btn('Other…', '', () => { othering = {id:c.id, v:c.v}; confirming = null; focusNext = true; drawPanel() })); card.append(row);
     }
     root.append(card);
   }
 }
 async function answer(c, choice, note){
+  if(sending) return;
   confirming = null; othering = null;
-  if(await act({control:'answer', card:c.id, v:c.v, choice, note}, 'Answer sent.')){ answered[c.id] = {v:c.v, choice}; kPut('answered', answered); drafts['other-'+c.id] = '' }
+  if(await act({control:'answer', card:c.id, v:c.v, choice, note}, 'Answer sent. Sid will confirm in the chat.', 'Decision answered: ' + c.question + '\n' + (choice === 'other' ? note : choice))){ answered[c.id] = {v:c.v, choice}; kPut('answered', answered); drafts['other-'+c.id] = '' }
   drawPanel();
 }
 function drawWork(root){
   const w = snaps.work; if(!w){ root.append(el('p', 'muted', 'What Sid and its helpers are working on will show here.')); return }
-  const items = w.items.filter(c => c && typeof c.title === 'string');
+  const items = w.items;
   if(!items.length) root.append(el('p', 'muted', 'Nothing is running.'));
   for(const c of items){
     const card = el('div', 'pcard'), head = el('div', 'prow spread'); head.append(el('h3', '', (c.kind === 'helper' ? 'Helper: ' : c.kind === 'job' ? 'In the background: ' : 'Sid: ') + str(c.title, 200)));
     const side = el('div', 'prow'); if(c.stalled) side.append(el('span', 'tag bad', 'Stalled' + (Date.parse(c.updated) ? ', no step for ' + Math.floor((Date.now() - Date.parse(c.updated)) / 60000) + ' min' : '')));
     side.append(el('span', 'small muted', soFar(c.since))); head.append(side); card.append(head);
-    if(Array.isArray(c.steps) && c.steps.length){ const ol = el('ol', 'steps');
-      for(const st of c.steps){ const li = el('li', ['done','current','failed','dropped'].includes(st.state) ? st.state : ''); li.append(el('span', 't', str(st.text, 300))); ol.append(li) } card.append(ol) }
+    if(c.steps.length){ const ol = el('ol', 'steps');
+      for(const st of c.steps){ const li = el('li', st.state); li.append(el('span', 't', str(st.text, 300))); ol.append(li) } card.append(ol) }
     root.append(card);
   }
   if(w.next.length){ const card = el('div', 'pcard'); card.append(el('h3', '', 'Up next')); const ul = el('ul', 'plain'); w.next.slice(0, 8).forEach(t => ul.append(el('li', '', str(t, 200)))); card.append(ul); root.append(card) }
@@ -294,7 +339,7 @@ function drawIdeas(root){
   const row = el('div', 'prow'); row.append(btn('Add', 'primary', async () => { const t = title.value.trim(); if(!t){ title.focus(); return }
     if(await act({control:'idea', op:'add', title:t, detail:detail.value.trim()}, 'Idea sent. It shows on the board within a minute.')){ title.value = ''; detail.value = ''; drafts['idea-title'] = drafts['idea-detail'] = '' } }));
   add.append(title, detail, row); root.append(add);
-  const list = snaps.ideas ? snaps.ideas.items.filter(i => i && typeof i.id === 'string') : [];
+  const list = snaps.ideas ? snaps.ideas.items : [];
   if(!snaps.ideas){ root.append(el('p', 'muted', 'The board of ideas and future updates will show here.')); return }
   root.append(el('p', 'small muted', 'In order of priority. Move an idea up or down to change it.'));
   list.forEach((it, n) => {
@@ -303,37 +348,43 @@ function drawIdeas(root){
     if(it.detail) card.append(el('p', '', str(it.detail, 1000)));
     if(it.why) card.append(el('p', 'small muted', 'Why: ' + str(it.why, 300)));
     card.append(el('p', 'small muted', 'From ' + (it.who === 'owner' ? 'you' : it.who === 'sid' ? 'Sid' : 'a chat') + (Date.parse(it.when) ? ', ' + ago(Date.parse(it.when)) : '')));
-    (Array.isArray(it.comments) ? it.comments : []).slice(-10).forEach(c => card.append(el('p', 'small', (c.who === 'owner' ? 'You: ' : c.who === 'sid' ? 'Sid: ' : 'A chat: ') + str(c && c.text, 600))));
+    it.comments.forEach(c => card.append(el('p', 'small', (c.who === 'owner' ? 'You: ' : c.who === 'sid' ? 'Sid: ' : 'A chat: ') + str(c && c.text, 600))));
     if(noting === it.id){
       const ta = el('textarea', 'field'); ta.maxLength = 1000; ta.placeholder = 'Your comment'; keep(ta, 'note-'+it.id);
       const r = el('div', 'prow'); r.append(btn('Send', 'primary sm', async () => { const v = ta.value.trim(); if(!v){ ta.focus(); return } if(await act({control:'idea', op:'comment', id:it.id, text:v}, 'Comment sent.')){ drafts['note-'+it.id] = ''; noting = null; drawPanel() } }), btn('Cancel', 'sm', () => { noting = null; drawPanel() }));
-      card.append(ta, r); setTimeout(() => ta.focus(), 0);
+      card.append(ta, r); if(focusNext){ focusNext = false; setTimeout(() => ta.focus(), 0) }
     } else {
       const r = el('div', 'prow'), ids = list.map(x => x.id);
       const move = to => { const a = ids.slice(); a.splice(to, 0, a.splice(n, 1)[0]); act({control:'idea', op:'order', ids:a}, 'New order sent. It shows within a minute.') };
       if(n > 0) r.append(btn('Move up', 'sm', () => move(n - 1))); if(n < list.length - 1) r.append(btn('Move down', 'sm', () => move(n + 1)));
-      r.append(btn('Comment', 'sm', () => { noting = it.id; drawPanel() })); card.append(r);
+      r.append(btn('Comment', 'sm', () => { noting = it.id; focusNext = true; drawPanel() })); card.append(r);
     }
     root.append(card);
   });
 }
-function drawPanel(){
-  const waiting = snaps.cards ? snaps.cards.items.filter(c => c && !(answered[c.id] && answered[c.id].v === c.v)).length : 0;
-  const running = snaps.work ? snaps.work.items.length : 0;
-  $('pn-decide').textContent = waiting ? String(waiting) : ''; $('pn-decide').className = 'n' + (waiting ? ' hot' : '');
-  $('pn-work').textContent = running ? running + ' running' : '';
-  $('panel-open').textContent = (waiting ? waiting + ' waiting on you' : 'Decide') + ' · ' + (running ? running + ' running' : 'Work') + ' · Ideas';
-  for(const t of ['decide','work','ideas']){ $('pt-'+t).setAttribute('aria-selected', String(t === tab)); $('pv-'+t).hidden = t !== tab }
-  const src = tab === 'decide' ? snaps.cards : tab === 'work' ? snaps.work : snaps.ideas, when = src && (Date.parse(src.updated) || src.at);
-  $('panel-sub').textContent = when ? 'Updated ' + ago(when) : '';
-  const root = $('pv-'+tab); root.textContent = '';
-  if(tab === 'decide') drawDecide(root); else if(tab === 'work') drawWork(root); else drawIdeas(root);
+function drawPanel(tick){
+  try{
+    const waiting = snaps.cards ? snaps.cards.items.filter(c => !(answered[c.id] && answered[c.id].v === c.v)).length : 0;
+    const running = snaps.work ? snaps.work.items.length : 0;
+    $('pn-decide').textContent = waiting ? String(waiting) : ''; $('pn-decide').className = 'n' + (waiting ? ' hot' : '');
+    $('pn-work').textContent = running ? running + ' running' : '';
+    $('panel-open').textContent = (waiting ? waiting + ' waiting on you' : 'Decide') + ' · ' + (running ? running + ' running' : 'Work') + ' · Ideas';
+    for(const t of ['decide','work','ideas']){ $('pt-'+t).setAttribute('aria-selected', String(t === tab)); $('pv-'+t).hidden = t !== tab }
+    const src = tab === 'decide' ? snaps.cards : tab === 'work' ? snaps.work : snaps.ideas, when = src && (Date.parse(src.updated) || src.at);
+    $('panel-sub').textContent = when ? 'Updated ' + ago(when) : '';
+    // Rebuilt only when what it shows has changed, so buttons never move for no reason. The Work tab has no
+    // answers to give, so its times may tick.
+    const sig = JSON.stringify([tab, src, tab === 'decide' ? [answered, confirming, othering] : tab === 'ideas' ? noting : tick ? Math.floor(Date.now() / 30000) : 0]);
+    if(sig === lastSig) return; lastSig = sig;
+    const root = $('pv-'+tab); root.textContent = '';
+    if(tab === 'decide') drawDecide(root); else if(tab === 'work') drawWork(root); else drawIdeas(root);
+  }catch(e){ lastSig = ''; try{ $('pv-'+tab).textContent = 'This view could not be drawn. The chat still works; tell Sid.' }catch(x){} }
 }
-for(const t of ['decide','work','ideas']) $('pt-'+t).onclick = () => { tab = t; confirming = othering = noting = null; drawPanel() };
-$('panel-open').onclick = () => { $('panel').classList.add('open'); drawPanel() };
-$('panel-close').onclick = () => $('panel').classList.remove('open');
+for(const t of ['decide','work','ideas']) $('pt-'+t).onclick = () => { tab = t; confirming = othering = noting = null; note(''); drawPanel() };
+$('panel-open').onclick = () => { $('panel').classList.add('open'); drawPanel(); $('pt-'+tab).focus() };
+$('panel-close').onclick = () => { $('panel').classList.remove('open'); $('panel-open').focus() };
 // Times so far and "updated" move on by themselves, unless the owner is typing in the panel.
-setInterval(() => { if(!document.hidden && !$('panel').contains(document.activeElement)) drawPanel() }, 30000);
+setInterval(() => { if(!document.hidden) drawPanel(true) }, 30000);
 drawPanel();
 
 // ---- Setup ----
@@ -350,7 +401,7 @@ $('setup-f').addEventListener('submit', async e => {
   }catch(err){ $('setup-err').textContent = 'This device would not keep the key ('+(err && err.name ? err.name : 'unknown')+'). Try again, or use another browser.' }
   finally{ $('connect').disabled = false }
 });
-$('forget').onclick = async () => { if(canPush) await pushOff(); kPut('notif',null); for(const k of Object.keys(snaps)){ snaps[k]=null; kPut('snap-'+k,null) } answered={}; kPut('answered',null); drawPanel(); chatKeyP = null; await dbDel(); await chatWipe(); restored = false; seq = {sid:0, owner:0}; saved = null; relayTok = null; clearLog(); $('secrets').hidden = true; $('setup').hidden = false };
+$('forget').onclick = async () => { if(canPush) await pushOff(); kPut('notif',null); for(const k of Object.keys(snaps)){ snaps[k]=null; kPut('snap-'+k,null) } for(const id of Object.keys(answered)) delete answered[id]; kPut('answered',null); kPut('partial',null); drawPanel(); chatKeyP = null; await dbDel(); await chatWipe(); restored = false; seq = {sid:0, owner:0}; saved = null; relayTok = null; clearLog(); $('secrets').hidden = true; $('setup').hidden = false };
 
 // ---- Secrets: seal for Sid, open from Sid ----
 let mode = 'seal';
