@@ -134,7 +134,16 @@ textarea.field{min-height:110px;resize:vertical}
 .tag.on{color:var(--text);border-color:var(--text)}
 .btn.quiet{border-color:transparent;background:none;color:var(--text-muted)}
 .comment p{flex:1}
-.seg[role=tablist]{flex-wrap:wrap}
+.seg[role=tablist]{flex-wrap:nowrap;max-width:100%;min-width:0}
+.seg[role=tablist]>button{flex:0 0 auto;white-space:nowrap}
+/* The project tabs scroll sideways; Chat stays at the left and the rest at the right (owner, 5 Dec). */
+.ptabs{display:flex;gap:var(--gap-xs);flex:1 1 auto;min-width:0;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:thin;scroll-snap-type:x proximity}
+.ptabs:empty{flex:0 0 0}
+.ptabs.more-right{-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 32px),transparent);mask-image:linear-gradient(to right,#000 calc(100% - 32px),transparent)}
+.ptabs.more-left.more-right{-webkit-mask-image:linear-gradient(to right,transparent,#000 32px,#000 calc(100% - 32px),transparent);mask-image:linear-gradient(to right,transparent,#000 32px,#000 calc(100% - 32px),transparent)}
+.ptabs.more-left:not(.more-right){-webkit-mask-image:linear-gradient(to right,transparent,#000 32px);mask-image:linear-gradient(to right,transparent,#000 32px)}
+.ptabs>button{flex:0 0 auto;white-space:nowrap;scroll-snap-align:start;border:0;background:none;min-height:36px;padding:0 var(--gap-l);border-radius:var(--radius-s);cursor:pointer;font-weight:600;color:var(--text-muted)}
+.ptabs>button[aria-selected=true]{background:var(--surface-owner);color:var(--text)}
 .chips button[aria-pressed=true]{background:var(--surface-owner);color:var(--text)}
 .linkish{border:0;background:none;padding:0;font:inherit;font-weight:600;color:var(--text);cursor:pointer;text-align:left;text-decoration:underline;text-underline-offset:3px}
 .pcard a{color:var(--text);text-underline-offset:3px}
@@ -209,6 +218,7 @@ kbd{font-family:var(--mono);font-size:var(--size-small);border:1px solid var(--l
   <div class="panel-bar">
     <div class="seg" role="tablist">
       <button id="pt-chat" role="tab" aria-controls="pv-chat" aria-selected="false" type="button">Chat<span id="chat-dot"></span></button>
+      <div class="ptabs" id="ptabs"></div>
       <button id="pt-projects" role="tab" aria-controls="pv-projects" aria-selected="true" type="button">Projects</button>
       <button id="pt-usage" role="tab" aria-controls="pv-usage" aria-selected="false" type="button">Usage</button>
       <button id="pt-settings" role="tab" aria-controls="pv-settings" aria-selected="false" type="button">Settings</button>
@@ -292,7 +302,7 @@ kbd{font-family:var(--mono);font-size:var(--size-small);border:1px solid var(--l
     <p class="hint" id="sec-note"></p>
   </div>
   <div class="row"><button class="link" id="notif" type="button" hidden>Turn on notifications</button><button class="link" id="forget" type="button">Disconnect this device</button></div>
-  <p class="hint" id="app-version">App version 39, 5 December 2026: Cmd-K opens the Chat tab.</p>
+  <p class="hint" id="app-version">App version 40, 5 December 2026: the project tabs scroll sideways.</p>
 </div></section>
 
 <script src="app.js"></script>

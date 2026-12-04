@@ -617,17 +617,21 @@ async function askMissing(){
   kPut('asked-missing', Date.now());
   try{ await send('', {control:'resend', kinds:missing}) }catch(e){}
 }
+// A soft fade at an edge shows there are more project tabs to scroll to.
+function edges(){ const b = $('ptabs'); b.classList.toggle('more-left', b.scrollLeft > 2); b.classList.toggle('more-right', b.scrollLeft + b.clientWidth < b.scrollWidth - 2) }
+$('ptabs').addEventListener('scroll', edges, {passive:true}); window.addEventListener('resize', edges);
 function projectTabs(){
-  const bar = $('pt-projects').parentElement, rows = snaps.projects ? snaps.projects.items : [];
-  bar.querySelectorAll('.ptab').forEach(b => b.remove());
-  let before = $('pt-projects');   // the project tabs come first, then the Projects overview (owner, 5 Dec)
+  const box = $('ptabs'), rows = snaps.projects ? snaps.projects.items : [], keep = box.scrollLeft;
+  box.textContent = '';
   for(const r of rows.filter(x => x.id !== 'app')){
     const b = el('button', 'ptab'); b.append(dot(r), r.name); b.type = 'button'; b.setAttribute('role', 'tab'); b.setAttribute('aria-controls', 'pv-projects');
     b.setAttribute('aria-selected', String(tab === 'projects' && projSel === r.id));
     const n = openCards().filter(c => cardProject(c) === r.id).length; if(n) b.append(el('span', 'n hot', String(n)));
     b.onclick = () => { if(chatPlace !== 'home') placeChat('home'); tab = 'projects'; projSel = r.id; othering = noting = null; note(''); lastSig = ''; drawPanel() };
-    bar.insertBefore(b, before);
+    box.append(b);
   }
+  box.scrollLeft = keep; edges();
+  const sel = box.querySelector('[aria-selected=true]'); if(sel && (sel.offsetLeft < box.scrollLeft || sel.offsetLeft + sel.offsetWidth > box.scrollLeft + box.clientWidth)) sel.scrollIntoView({block:'nearest', inline:'nearest'});
   $('pt-projects').textContent = 'Projects';
 }
 function drawPanel(tick){
