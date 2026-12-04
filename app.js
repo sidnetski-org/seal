@@ -73,7 +73,7 @@ function drawState(){
 function lower(t){ return t && /^[A-Z][a-z]/.test(t) ? t[0].toLowerCase() + t.slice(1) : t }
 setInterval(drawState, 30000);
 const LIGHTS = ['idle','busy','bg','worker','waiting','stopped'];
-const QUIET = ['answer','confirm','idea','checkins','quiet','propose','set'];
+const QUIET = ['answer','confirm','idea','checkins','quiet','propose','set','resend'];
 let seq = {sid:0, owner:0}, live = false, gen = 0;
 // Errors stay until dismissed, with the time, so they can be read and screenshotted; other notes may be replaced.
 let pinned = false;
@@ -176,6 +176,7 @@ async function restore(){
     const pp = await kGet('partial'); if(pp && typeof pp === 'object') for(const key of Object.keys(pp)) if(!partial[key]) partial[key] = pp[key];
   }catch(e){}
   drawPanel();
+  setTimeout(askMissing, 20000);   // after the relay has delivered what it holds
   const s = await kGet('seq'); if(s && typeof s.sid==='number' && typeof s.owner==='number') seq = s;
   $('main').scrollTop = $('main').scrollHeight;
 }
@@ -475,15 +476,11 @@ function doneLines(list){ const ul = el('ul', 'plain'); list.forEach(d => { cons
 function section(root, title, body){ const c = el('div', 'pcard'); c.append(el('h3', '', title)); body(c); root.append(c) }
 function drawProjects(root){
   const pr = snaps.projects; if(!pr){ root.append(el('p', 'muted', 'A page for each project will show here.')); return }
-  const rows = pr.items, chips = el('div', 'seg chips');
-  const chip = (id, label, extra) => { const b = el('button', '', label); b.type = 'button'; b.setAttribute('aria-pressed', String(projSel === id)); if(extra) b.append(el('span', 'n hot', extra));
-    b.onclick = () => { projSel = id; lastSig = ''; drawPanel() }; chips.append(b) };
-  chip('overview', 'Overview'); rows.forEach(r => chip(r.id, r.name, r.page.cards.length ? String(r.page.cards.length) : ''));
-  root.append(chips);
+  const rows = pr.items;
   const r = rows.find(x => x.id === projSel);
   if(!r){ projSel = 'overview';
     section(root, 'All projects', c => { rows.forEach(x => { const line = el('div', 'setting'), left = el('div', '');
-      const name = el('button', 'linkish', x.name); name.type = 'button'; name.onclick = () => { projSel = x.id; lastSig = ''; drawPanel() };
+      const name = el('button', 'linkish', x.name); name.type = 'button'; name.onclick = () => { tab = 'projects'; projSel = x.id; lastSig = ''; drawPanel() };
       left.append(name, el('p', 'small muted', x.status + (x.changed && x.changed.what ? ' · Latest: ' + x.changed.what : '')));
       const right = el('div', 'prow'); if(x.site) right.append(el('span', 'tag' + (x.site.ok ? '' : ' bad'), x.site.ok ? 'Site up' : 'Site down'));
       if(x.concerns_open) right.append(el('span', 'tag bad', x.concerns_open + ' concern' + (x.concerns_open > 1 ? 's' : '')));
@@ -569,14 +566,35 @@ function drawSettings(root){
   root.append(dev);
 }
 let notifOn = false, settingAsk = null; kGet('notif').then(v => { notifOn = v === 'on' });
+// A kind the app has never received (an older version may have dropped it) is asked for, at most once an hour.
+async function askMissing(){
+  const missing = Object.keys(snaps).filter(k => !snaps[k]); if(!missing.length || !saved) return;
+  const last = Number(await kGet('asked-missing')) || 0; if(Date.now() - last < 3600e3) return;
+  kPut('asked-missing', Date.now());
+  try{ await send('', {control:'resend', kinds:missing}) }catch(e){}
+}
+function projectTabs(){
+  const bar = $('pt-projects').parentElement, rows = snaps.projects ? snaps.projects.items : [];
+  bar.querySelectorAll('.ptab').forEach(b => b.remove());
+  let before = $('pt-ideas');
+  for(const r of rows){
+    const b = el('button', 'ptab', r.name); b.type = 'button'; b.setAttribute('role', 'tab'); b.setAttribute('aria-controls', 'pv-projects');
+    b.setAttribute('aria-selected', String(tab === 'projects' && projSel === r.id));
+    if(r.page.cards.length) b.append(el('span', 'n hot', String(r.page.cards.length)));
+    b.onclick = () => { tab = 'projects'; projSel = r.id; othering = noting = null; note(''); lastSig = ''; drawPanel() };
+    bar.insertBefore(b, before);
+  }
+  $('pt-projects').textContent = 'All projects'; $('pt-projects').hidden = !rows.length;
+}
 function drawPanel(tick){
   try{
+    projectTabs();
     const waiting = snaps.cards ? snaps.cards.items.filter(c => !(answered[c.id] && answered[c.id].v === c.v && answered[c.id].confirmed)).length : 0;
     const running = snaps.work ? snaps.work.items.length : 0;
     $('pn-decide').textContent = waiting ? String(waiting) : ''; $('pn-decide').className = 'n' + (waiting ? ' hot' : '');
     $('pn-work').textContent = running ? running + ' running' : '';
     $('panel-open').textContent = (waiting ? waiting + ' waiting on you' : 'Decide') + ' · ' + (running ? running + ' running' : 'Work') + ' · Projects · Ideas · Settings';
-    for(const t of ['decide','work','projects','ideas','settings']){ $('pt-'+t).setAttribute('aria-selected', String(t === tab)); $('pv-'+t).hidden = t !== tab }
+    for(const t of ['decide','work','projects','ideas','settings']){ $('pt-'+t).setAttribute('aria-selected', String(t === tab && !(t === 'projects' && projSel !== 'overview'))); $('pv-'+t).hidden = t !== tab }
     const src = tab === 'decide' ? snaps.cards : tab === 'work' ? snaps.work : tab === 'projects' ? snaps.projects : tab === 'ideas' ? snaps.ideas : snaps.settings, when = src && (Date.parse(src.updated) || src.at);
     $('panel-sub').textContent = when ? 'Updated ' + ago(when) : '';
     // Rebuilt only when what it shows has changed, so buttons never move for no reason. The Work tab has no
@@ -587,7 +605,7 @@ function drawPanel(tick){
     if(tab === 'decide') drawDecide(root); else if(tab === 'work') drawWork(root); else if(tab === 'ideas') drawIdeas(root); else if(tab === 'projects') drawProjects(root); else drawSettings(root);
   }catch(e){ lastSig = ''; try{ $('pv-'+tab).textContent = 'This view could not be drawn. The chat still works; tell Sid.' }catch(x){} }
 }
-for(const t of ['decide','work','projects','ideas','settings']) $('pt-'+t).onclick = () => { tab = t; othering = noting = null; note(''); drawPanel() };
+for(const t of ['decide','work','projects','ideas','settings']) $('pt-'+t).onclick = () => { tab = t; if(t === 'projects') projSel = 'overview'; othering = noting = null; note(''); drawPanel() };
 $('panel-open').onclick = () => { $('panel').classList.add('open'); drawPanel(); $('pt-'+tab).focus() };
 $('panel-close').onclick = () => { $('panel').classList.remove('open'); $('panel-open').focus() };
 // Times so far and "updated" move on by themselves, unless the owner is typing in the panel.
