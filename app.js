@@ -92,7 +92,8 @@ function show(m, mine, restored){
   if(seen.has(m.id)) return; seen.add(m.id);
   if(!mine && typeof m.snapshot === 'string'){ takeSnapshot(m); return }
   if(mine && !m.shown) m.shown = shownFor(m);
-  if(mine && m.control === 'answer' && typeof m.card === 'string' && typeof m.v === 'string' && typeof m.choice === 'string'){ answered[m.card] = {v:m.v, choice:m.choice}; if(!restored_) kPut('answered', answered); if(!restored_) drawPanel() }
+  if(mine && m.control === 'answer' && typeof m.card === 'string' && typeof m.v === 'string' && typeof m.choice === 'string'){ answered[m.card] = {v:m.v, choice:m.choice, note:str(m.note, 2000), at:Date.parse(m.at) || Date.now()}; if(!restored_){ kPut('answered', answered); drawPanel() } }
+  if(mine && m.control === 'confirm'){ for(const it of (Array.isArray(m.items) ? m.items : [m])) if(isObj(it) && typeof it.card === 'string' && answered[it.card] && answered[it.card].v === it.v) answered[it.card].confirmed = true; if(!restored_){ kPut('answered', answered); drawPanel() } }
   const statusOnly = !mine && m.value === '' && m.status && typeof m.receipt !== 'string';
   if(!restored && !statusOnly) chatPut({id:m.id, mine:!!mine, at:m.at, value:m.value, urgent:!!m.urgent, control:m.control||null, receipt:typeof m.receipt==='string'?m.receipt:null, status:m.status||null, doing:typeof m.doing==='string'?m.doing:null, eta:m.eta===undefined?null:m.eta, since:typeof m.since==='string'?m.since:null, shown:m.shown||null, ok:false});
   if(!mine && (m.status === 'idle' || m.status === 'busy')){
@@ -168,7 +169,7 @@ async function restore(){
   const st = await kGet('state'); if(st && st.at) show({id:'state-'+st.at, from:'sid', at:st.at, value:'', status:st.status, doing:st.doing, since:st.since, step:st.step, light:st.light}, false, true);
   try{
     for(const k of Object.keys(snaps)){ const v = await kGet('snap-'+k); if(v && !snaps[k] && Array.isArray(v.items)) snaps[k] = {at:Number(v.at)||0, updated:v.updated, ...clean(k, v.items, v)} }
-    const a = await kGet('answered'); if(a && typeof a === 'object') for(const id of Object.keys(a)) if(a[id] && typeof a[id].v === 'string' && !answered[id]) answered[id] = {v:a[id].v, choice:String(a[id].choice)};
+    const a = await kGet('answered'); if(a && typeof a === 'object') for(const id of Object.keys(a)) if(a[id] && typeof a[id].v === 'string' && !answered[id]) answered[id] = {v:a[id].v, choice:String(a[id].choice), note:str(a[id].note, 2000), at:Number(a[id].at) || 0, confirmed:a[id].confirmed === true};
     const pp = await kGet('partial'); if(pp && typeof pp === 'object') for(const key of Object.keys(pp)) if(!partial[key]) partial[key] = pp[key];
   }catch(e){}
   drawPanel();
@@ -206,11 +207,12 @@ $('stop').onclick = async () => {
 // Sid sends each as a sealed snapshot that replaces the last one; nothing here is kept in the conversation. The
 // owner's answers and ideas go back as sealed owner messages. Everything is drawn as text, never as markup.
 const snaps = {cards:null, work:null, ideas:null}, partial = Object.create(null), answered = Object.create(null);
-let tab = 'decide', confirming = null, othering = null, noting = null, focusNext = false, sending = false, lastSig = '';
+let tab = 'decide', again = Object.create(null), othering = null, noting = null, focusNext = false, sending = false, lastSig = '';
 // What the owner has typed in the panel survives a redraw (a new snapshot can arrive mid-sentence).
 const drafts = Object.create(null);
 function keep(input, key){ input.value = drafts[key] || ''; input.addEventListener('input', () => { drafts[key] = input.value }); return input }
 function shownFor(m){
+  if(m.control === 'confirm') return 'Decision confirmed' + (typeof m.choice === 'string' ? ': ' + m.choice : Array.isArray(m.items) ? ': ' + m.items.length + ' decisions' : '');
   if(m.control === 'answer') return 'Decision answered: ' + (m.choice === 'other' ? 'something else' : m.choice) + (m.note ? '\n' + m.note : '');
   if(m.control === 'idea') return m.op === 'add' ? 'Idea added: ' + m.title : m.op === 'comment' ? 'Comment on an idea: ' + m.text : m.op === 'order' ? 'Ideas reordered' : 'Idea changed';
   return '';
@@ -226,7 +228,8 @@ function clean(k, items, first){
       const labels = new Set(), options = [];
       for(const o of it.options){ if(!isObj(o) || typeof o.label !== 'string') continue; const l = o.label.trim().slice(0, 200); if(!l || l.toLowerCase() === 'other' || labels.has(l)) continue; labels.add(l); options.push({label:l, for:str(o.for), against:str(o.against)}) }
       if(options.length < 2) continue;
-      out.items.push({id:it.id.slice(0, 64), v:it.v.slice(0, 64), kind:str(it.kind, 30), door:it.door === 'two-way' ? 'two-way' : 'one-way', undo:str(it.undo, 300), rec:labels.has(str(it.rec, 200).trim()) ? str(it.rec, 200).trim() : '', question:it.question.slice(0, 600), options, cost_of_waiting:str(it.cost_of_waiting, 300)});
+      out.items.push({id:it.id.slice(0, 64), v:it.v.slice(0, 64), kind:str(it.kind, 30), door:it.door === 'two-way' ? 'two-way' : 'one-way', undo:str(it.undo, 300), rec:labels.has(str(it.rec, 200).trim()) ? str(it.rec, 200).trim() : '', question:it.question.slice(0, 600), options, cost_of_waiting:str(it.cost_of_waiting, 300),
+        answered:isObj(it.answered) && typeof it.answered.choice === 'string' ? {choice:it.answered.choice.slice(0, 200), note:str(it.answered.note, 2000), at:Date.parse(it.answered.at) || 0} : null});
     } else if(k === 'work'){
       if(typeof it.title !== 'string') continue;
       out.items.push({title:it.title.slice(0, 200), kind:['sid','helper','job'].includes(it.kind) ? it.kind : 'sid', since:str(it.since, 40), updated:str(it.updated, 40), stalled:it.stalled === true,
@@ -280,6 +283,8 @@ function drawDecide(root){
   const cards = snaps.cards ? snaps.cards.items : [];
   if(!snaps.cards){ root.append(el('p', 'muted', 'Decisions Sid needs from you will show here.')); return }
   if(!cards.length){ root.append(el('p', 'muted', 'Nothing is waiting on you.')); return }
+  const ready = cards.filter(c => c.answered && !again[c.id] && !(answered[c.id] && answered[c.id].v === c.v && (answered[c.id].confirmed || answered[c.id].at > c.answered.at)));
+  if(ready.length > 1){ const row = el('div', 'prow'); row.append(el('span', '', ready.length + ' answered, not confirmed.'), btn('Confirm all ' + ready.length, 'primary', () => confirmCards(ready.map(c => ({c, choice:c.answered.choice}))))); root.append(row) }
   for(const c of cards){
     const card = el('div', 'pcard'), oneWay = c.door !== 'two-way';
     const head = el('div', 'prow spread'); head.append(el('h3', '', str(c.question)));
@@ -292,27 +297,46 @@ function drawDecide(root){
       const f = el('td', '', str(o.for)); f.dataset.h = 'For'; const a = el('td', '', str(o.against)); a.dataset.h = 'Against'; tr.append(td, f, a); tb.append(tr) }
     table.append(tb); card.append(table);
     card.append(el('p', 'small muted', 'Waits for you.' + (c.cost_of_waiting ? ' Cost of waiting: ' + str(c.cost_of_waiting, 300) : '')));
-    const done = answered[c.id];
-    if(done && done.v === c.v){ const row = el('div', 'prow'); row.append(el('span', '', 'You answered: ' + (done.choice === 'other' ? 'something else' : done.choice) + '. Sid will confirm in the chat.'), btn('Answer again', 'sm', () => { delete answered[c.id]; kPut('answered', answered); drawPanel() })); card.append(row) }
-    else if(confirming && confirming.id === c.id && confirming.v === c.v && c.options.some(o => o.label === confirming.choice)){
-      const row = el('div', 'prow'); row.append(el('span', '', 'This cannot be undone easily.'),
-        btn('Confirm: ' + confirming.choice, 'primary', () => answer(c, confirming.choice, '')), btn('Cancel', '', () => { confirming = null; drawPanel() })); card.append(row);
+    // An answer authorises nothing. It moves the card below, marked "answered, not confirmed"; Confirm is the
+    // second, deliberate step (owner, 4 December). What Sid holds is the truth; this device's own record only
+    // bridges the minute until Sid's next snapshot shows it.
+    const mine = answered[c.id] && answered[c.id].v === c.v ? answered[c.id] : null;
+    const held = c.answered && !(mine && !mine.confirmed && mine.at > c.answered.at && (mine.choice !== c.answered.choice || mine.note !== c.answered.note)) ? c.answered : null;
+    const words = a => (a.choice === 'other' ? 'something else' : a.choice) + (a.note ? ' (' + a.note + ')' : '');
+    if(mine && mine.confirmed){ card.append(el('p', '', 'Confirmed: ' + words(mine) + '. Sid will act on it and report in the chat.')) }
+    else if(!again[c.id] && held){
+      card.append(el('p', '', 'Answered, not confirmed: ' + words(held) + '.'));
+      const row = el('div', 'prow'); row.append(btn('Confirm', 'primary', () => confirmCards([{c, choice:held.choice}])), btn('Answer again', '', () => { again[c.id] = true; drawPanel() })); card.append(row);
+    }
+    else if(!again[c.id] && mine){
+      const row = el('div', 'prow'); row.append(el('span', '', 'Answer sent: ' + words(mine) + '. It shows here to confirm within a minute.'), btn('Answer again', 'sm', () => { again[c.id] = true; drawPanel() })); card.append(row);
     } else if(othering && othering.id === c.id && othering.v === c.v){
       const ta = el('textarea', 'field'); ta.placeholder = 'Suggest something else, or ask for more information or a deep dive'; ta.maxLength = 2000; keep(ta, 'other-'+c.id);
       const row = el('div', 'prow'); row.append(btn('Send', 'primary', () => { const v = ta.value.trim(); if(v) answer(c, 'other', v); else ta.focus() }), btn('Cancel', '', () => { othering = null; drawPanel() }));
       card.append(ta, row); if(focusNext){ focusNext = false; setTimeout(() => ta.focus(), 0) }
     } else {
       const row = el('div', 'prow');
-      for(const o of c.options){ const label = str(o.label, 200); row.append(btn(label, label === c.rec ? 'primary' : '', () => { if(oneWay){ confirming = {id:c.id, v:c.v, choice:label}; othering = null; drawPanel() } else answer(c, label, '') })) }
-      row.append(btn('Other…', '', () => { othering = {id:c.id, v:c.v}; confirming = null; focusNext = true; drawPanel() })); card.append(row);
+      for(const o of c.options) row.append(btn(o.label, o.label === c.rec ? 'primary' : '', () => answer(c, o.label, '')));
+      row.append(btn('Other…', '', () => { othering = {id:c.id, v:c.v}; focusNext = true; drawPanel() })); card.append(row);
+      card.append(el('p', 'small muted', 'Choosing an answer does nothing yet. You confirm it afterwards.'));
     }
     root.append(card);
   }
 }
 async function answer(c, choice, note){
-  if(sending) return;
-  confirming = null; othering = null;
-  if(await act({control:'answer', card:c.id, v:c.v, choice, note}, 'Answer sent. Sid will confirm in the chat.', 'Decision answered: ' + c.question + '\n' + (choice === 'other' ? note : choice))){ answered[c.id] = {v:c.v, choice}; kPut('answered', answered); drafts['other-'+c.id] = '' }
+  if(sending) return; othering = null;
+  if(await act({control:'answer', card:c.id, v:c.v, choice, note}, 'Answer sent. Nothing happens until you confirm it.', 'Decision answered, not yet confirmed: ' + c.question + '\n' + (choice === 'other' ? note : choice))){
+    answered[c.id] = {v:c.v, choice, note, at:Date.now()}; delete again[c.id]; kPut('answered', answered); drafts['other-'+c.id] = '' }
+  drawPanel();
+}
+// One message confirms one card or several. Sid acts only on those that match its record of the latest answer.
+async function confirmCards(list){
+  if(sending || !list.length) return;
+  const items = list.slice(0, 20).map(x => ({card:x.c.id, v:x.c.v, choice:x.choice}));
+  const extra = items.length === 1 ? {control:'confirm', ...items[0]} : {control:'confirm', items};
+  const shown = 'Decision' + (items.length > 1 ? 's' : '') + ' confirmed:\n' + list.slice(0, 20).map(x => x.c.question + ' → ' + (x.choice === 'other' ? 'something else' : x.choice)).join('\n');
+  if(await act(extra, 'Confirmed. Sid will act and report in the chat.', shown)){
+    for(const x of list.slice(0, 20)) answered[x.c.id] = {v:x.c.v, choice:x.choice, note:(x.c.answered && x.c.answered.note) || '', at:Date.now(), confirmed:true}; kPut('answered', answered) }
   drawPanel();
 }
 function drawWork(root){
@@ -364,7 +388,7 @@ function drawIdeas(root){
 }
 function drawPanel(tick){
   try{
-    const waiting = snaps.cards ? snaps.cards.items.filter(c => !(answered[c.id] && answered[c.id].v === c.v)).length : 0;
+    const waiting = snaps.cards ? snaps.cards.items.filter(c => !(answered[c.id] && answered[c.id].v === c.v && answered[c.id].confirmed)).length : 0;
     const running = snaps.work ? snaps.work.items.length : 0;
     $('pn-decide').textContent = waiting ? String(waiting) : ''; $('pn-decide').className = 'n' + (waiting ? ' hot' : '');
     $('pn-work').textContent = running ? running + ' running' : '';
@@ -374,13 +398,13 @@ function drawPanel(tick){
     $('panel-sub').textContent = when ? 'Updated ' + ago(when) : '';
     // Rebuilt only when what it shows has changed, so buttons never move for no reason. The Work tab has no
     // answers to give, so its times may tick.
-    const sig = JSON.stringify([tab, src, tab === 'decide' ? [answered, confirming, othering] : tab === 'ideas' ? noting : tick ? Math.floor(Date.now() / 30000) : 0]);
+    const sig = JSON.stringify([tab, src, tab === 'decide' ? [answered, again, othering] : tab === 'ideas' ? noting : tick ? Math.floor(Date.now() / 30000) : 0]);
     if(sig === lastSig) return; lastSig = sig;
     const root = $('pv-'+tab); root.textContent = '';
     if(tab === 'decide') drawDecide(root); else if(tab === 'work') drawWork(root); else drawIdeas(root);
   }catch(e){ lastSig = ''; try{ $('pv-'+tab).textContent = 'This view could not be drawn. The chat still works; tell Sid.' }catch(x){} }
 }
-for(const t of ['decide','work','ideas']) $('pt-'+t).onclick = () => { tab = t; confirming = othering = noting = null; note(''); drawPanel() };
+for(const t of ['decide','work','ideas']) $('pt-'+t).onclick = () => { tab = t; othering = noting = null; note(''); drawPanel() };
 $('panel-open').onclick = () => { $('panel').classList.add('open'); drawPanel(); $('pt-'+tab).focus() };
 $('panel-close').onclick = () => { $('panel').classList.remove('open'); $('panel-open').focus() };
 // Times so far and "updated" move on by themselves, unless the owner is typing in the panel.
