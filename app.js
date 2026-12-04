@@ -73,7 +73,7 @@ function drawState(){
 function lower(t){ return t && /^[A-Z][a-z]/.test(t) ? t[0].toLowerCase() + t.slice(1) : t }
 setInterval(drawState, 30000);
 const LIGHTS = ['idle','busy','bg','worker','waiting','stopped'];
-const QUIET = ['answer','confirm','idea','checkins','quiet','propose'];
+const QUIET = ['answer','confirm','idea','checkins','quiet','propose','set'];
 let seq = {sid:0, owner:0}, live = false, gen = 0;
 // Errors stay until dismissed, with the time, so they can be read and screenshotted; other notes may be replaced.
 let pinned = false;
@@ -420,6 +420,7 @@ function drawSettings(root){
   card.append(box, row); root.append(card);
   // Quiet hours change at once. The usage stop and the top-up are standing rules about resources, so a change is a
   // proposal: Sid raises it as a decision card, and only a confirmed card changes it.
+  const pendingSet = settingAsk; const ask = (setting, label, from, to, unit) => { settingAsk = {setting, label, from, to, unit}; lastSig = ''; drawPanel() };
   const known = (v, f) => v === null || v === undefined || v === '' ? 'not known' : f(v);
   const q = el('div', 'pcard'); q.append(el('h3', '', 'Quiet hours'), el('p', 'small muted', 'Only an emergency notifies you between these hours. Whole hours.'));
   q.append(el('p', '', 'Now: ' + known(st && st.quiet, v => clock(v.from) + ' to ' + clock(v.to))));
@@ -430,15 +431,22 @@ function drawSettings(root){
   const qb = el('div', 'prow'); qb.append(btn('Save', 'primary sm', async () => { if(qf.value === qt.value){ note('From and to must differ.', true); return }
     if(await act({control:'quiet', start:qf.value, end:qt.value}, 'Sent. The new quiet hours show here within a few seconds.')){ delete drafts['quiet-from']; delete drafts['quiet-to'] } }));
   q.append(qr, qb); root.append(q);
-  const r = el('div', 'pcard'); r.append(el('h3', '', 'Resources'), el('p', 'small muted', 'A change here is a proposal: Sid raises it as a decision for you to confirm in Decide.'));
+  const r = el('div', 'pcard'); r.append(el('h3', '', 'Resources'), el('p', 'small muted', 'These are standing rules about money and usage, so each change asks you to confirm it here first.'));
   const us = el('input', 'field'); us.type = 'number'; us.min = '50'; us.max = '98'; us.step = '1'; us.value = drafts['usage'] || (st && st.usage_stop !== null ? String(st.usage_stop) : ''); us.setAttribute('aria-label', 'Usage stop, per cent'); us.style.width = '6em'; us.oninput = () => { drafts['usage'] = us.value };
   const ur = el('div', 'setting'); ur.append(el('span', '', 'Claude usage Sid may use each week: ' + known(st && st.usage_stop, v => 'up to ' + v + '% of the account')));
-  const ub = el('div', 'times'); ub.append(us, el('span', '', '%'), btn('Propose', 'sm', async () => { const v = Number(us.value); if(!Number.isInteger(v) || v < 50 || v > 98){ note('Choose a whole number from 50 to 98. The last 2% is always yours.', true); return }
-    if(await act({control:'propose', setting:'usage_stop', proposed:v}, 'Proposed. It comes back as a decision card to confirm.')) delete drafts['usage'] })); ur.append(ub); r.append(ur);
+  const ub = el('div', 'times'); ub.append(us, el('span', '', '%'), btn('Change', 'sm', () => { const v = Number(us.value); if(!Number.isInteger(v) || v < 50 || v > 98){ note('Choose a whole number from 50 to 98. The last 2% is always yours.', true); return }
+    ask('usage_stop', 'Claude usage Sid may use each week', st && st.usage_stop, v, '%') })); ur.append(ub); r.append(ur);
   const tu = el('input', 'field'); tu.type = 'text'; tu.maxLength = 40; tu.placeholder = 'For example NZ$40 a week'; tu.value = drafts['topup'] || ''; tu.setAttribute('aria-label', 'Weekly top-up'); tu.oninput = () => { drafts['topup'] = tu.value };
   const tr = el('div', 'setting'); tr.append(el('span', '', 'Weekly top-up Sid plans around: ' + known(st && st.topup, v => v)));
-  const tb = el('div', 'times'); tb.append(tu, btn('Propose', 'sm', async () => { const v = tu.value.trim(); if(!v){ tu.focus(); return }
-    if(await act({control:'propose', setting:'topup', proposed:v}, 'Proposed. It comes back as a decision card to confirm.')) delete drafts['topup'] })); tr.append(tb); r.append(tr);
+  const tb = el('div', 'times'); tb.append(tu, btn('Change', 'sm', () => { const v = tu.value.trim(); if(!v){ tu.focus(); return } ask('topup', 'Weekly top-up Sid plans around', st && st.topup, v, '') })); tr.append(tb); r.append(tr);
+  if(pendingSet){
+    const c = el('div', 'rec'), row = el('div', 'prow'), show = v => v === null || v === undefined || v === '' ? 'not known' : v + pendingSet.unit;
+    c.append(el('p', '', 'Change "' + pendingSet.label + '" from ' + show(pendingSet.from) + ' to ' + show(pendingSet.to) + '?'));
+    row.append(btn('Confirm', 'primary sm', async () => { const x = settingAsk; settingAsk = null;
+      if(await act({control:'set', setting:x.setting, new_value:x.to}, 'Changed. It shows here within a few seconds.')){ delete drafts[x.setting === 'usage_stop' ? 'usage' : 'topup'] } lastSig = ''; drawPanel() }),
+      btn('Cancel', 'sm', () => { settingAsk = null; lastSig = ''; drawPanel() }));
+    c.append(row); r.append(c);
+  }
   root.append(r);
   const dev = el('div', 'pcard'); dev.append(el('h3', '', 'This device'));
   if(canPush){ const on = Notification.permission === 'granted' && notifOn; dev.append(el('p', '', 'Notifications: ' + (on ? 'on' : 'off')), (() => { const r = el('div', 'prow'); r.append(btn(on ? 'Turn off notifications' : 'Turn on notifications', 'sm', async () => { try{ on ? await pushOff() : await pushOn() }catch(e){ note('Notifications could not be changed: ' + (e.message || 'an error'), true) } notifOn = (await kGet('notif')) === 'on'; lastSig = ''; drawPanel() })); return r })()) }
@@ -446,7 +454,7 @@ function drawSettings(root){
   dev.append(el('p', 'small muted', $('app-version') ? $('app-version').textContent : ''));
   root.append(dev);
 }
-let notifOn = false; kGet('notif').then(v => { notifOn = v === 'on' });
+let notifOn = false, settingAsk = null; kGet('notif').then(v => { notifOn = v === 'on' });
 function drawPanel(tick){
   try{
     const waiting = snaps.cards ? snaps.cards.items.filter(c => !(answered[c.id] && answered[c.id].v === c.v && answered[c.id].confirmed)).length : 0;
@@ -459,7 +467,7 @@ function drawPanel(tick){
     $('panel-sub').textContent = when ? 'Updated ' + ago(when) : '';
     // Rebuilt only when what it shows has changed, so buttons never move for no reason. The Work tab has no
     // answers to give, so its times may tick.
-    const sig = JSON.stringify([tab, src, tab === 'decide' ? [answered, again, othering] : tab === 'ideas' ? noting : tab === 'settings' ? [notifOn, typeof Notification === 'undefined' ? '' : Notification.permission, drafts['checkins']] : tick ? Math.floor(Date.now() / 30000) : 0]);
+    const sig = JSON.stringify([tab, src, tab === 'decide' ? [answered, again, othering] : tab === 'ideas' ? noting : tab === 'settings' ? [settingAsk, notifOn, typeof Notification === 'undefined' ? '' : Notification.permission, drafts['checkins']] : tick ? Math.floor(Date.now() / 30000) : 0]);
     if(sig === lastSig) return; lastSig = sig;
     const root = $('pv-'+tab); root.textContent = '';
     if(tab === 'decide') drawDecide(root); else if(tab === 'work') drawWork(root); else if(tab === 'ideas') drawIdeas(root); else drawSettings(root);
