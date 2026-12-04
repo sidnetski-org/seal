@@ -215,22 +215,25 @@ $('composer').addEventListener('submit', async e => {
 let sidCaps = [], capsAt = 0, pending = [], uploading = null;
 const MIB = 1048576, MAX_FILES = 5, MAX_SIZE = 10 * MIB;
 function attachUI(){ const on = sidCaps.includes('files1'); $('attach').hidden = !on; if(!on && !uploading){ pending = []; drawPending() } fit() }
-const kb = n => n < 1024 ? n + ' bytes' : n < MIB ? Math.round(n / 1024) + ' KB' : (n / MIB).toFixed(1) + ' MB';
+// Sizes in decimal units, as Sid reports them: 1 kB = 1000 bytes.
+const kb = n => n < 1000 ? n + ' bytes' : n < 1e6 ? Math.round(n / 1000) + ' kB' : (n / 1e6).toFixed(1) + ' MB';
 function addFiles(list){
   if(!sidCaps.includes('files1') || uploading) return;
   for(const f of list){
     if(pending.length >= MAX_FILES){ status('At most ' + MAX_FILES + ' files at a time.', true); break }
-    if(f.size > MAX_SIZE){ status('"' + f.name + '" is ' + kb(f.size) + '; the limit is 10 MB a file.', true); continue }
+    if(f.size > MAX_SIZE){ status('"' + f.name + '" is ' + kb(f.size) + '; the limit is 10 MiB (10.5 MB) a file.', true); continue }
     pending.push({file:f, url:/^image\//.test(f.type) ? URL.createObjectURL(f) : ''});
   }
   drawPending(); fit();
 }
+// The name (shortened if long, whole on hover) and the size, on one line.
+function capOf(name, size){ const c = document.createElement('div'); c.className = 'cap'; const n = document.createElement('span'); n.className = 'nm'; n.textContent = name; n.title = name; const z = document.createElement('span'); z.textContent = ' · ' + kb(size); c.append(n, z); return c }
 function filesView(files){
   const box = document.createElement('div'); box.className = 'files';
   for(const f of files){
     const item = document.createElement('div'); item.className = 'file';
     if(f.thumb && f.thumb.byteLength){ const img = document.createElement('img'); img.alt = f.name; const u = URL.createObjectURL(new Blob([f.thumb], {type:'image/jpeg'})); img.onload = img.onerror = () => URL.revokeObjectURL(u); img.src = u; item.appendChild(img) }
-    const cap = document.createElement('span'); cap.textContent = f.name + ' · ' + kb(f.size); item.appendChild(cap);
+    item.appendChild(capOf(f.name, f.size));
     box.appendChild(item);
   }
   return box;
@@ -240,7 +243,7 @@ function drawPending(){
   pending.forEach((p, i) => {
     const item = document.createElement('div'); item.className = 'file';
     if(p.url){ const img = document.createElement('img'); img.src = p.url; img.alt = p.file.name; item.appendChild(img) }
-    const cap = document.createElement('span'); cap.textContent = p.file.name + ' · ' + kb(p.file.size); item.appendChild(cap);
+    item.appendChild(capOf(p.file.name, p.file.size));
     if(!uploading){ const x = document.createElement('button'); x.type = 'button'; x.className = 'link'; x.textContent = 'Remove'; x.setAttribute('aria-label', 'Remove ' + p.file.name);
       x.onclick = () => { if(p.url) URL.revokeObjectURL(p.url); pending.splice(i, 1); drawPending(); fit() }; item.appendChild(x) }
     box.appendChild(item);

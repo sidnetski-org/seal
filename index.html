@@ -228,14 +228,21 @@ textarea.field{min-height:110px;resize:vertical}
   .panel{height:100dvh} #panel-close,.panel-open{display:none}
   .shell>.app{display:none}
   .panel-in{max-width:1200px}
-  .panel.on-chat #panel-sub,.panel.on-chat #panel-status{display:none}
+  .panel.on-chat #panel-sub,.panel.on-chat #panel-status,.panel.on-chat .panel-bar{display:none}
+  /* The chat fills its pane edge to edge: no page title, no card around it (owner: 'window within window'). */
+  .panel.on-chat .panel-in{max-width:none;padding:0}
+  .panel.on-chat .chat-host{height:100dvh;border:0;border-radius:0;background:var(--surface)}
   .chat-host{height:calc(100dvh - 100px);min-height:360px;border:1px solid var(--line);border-radius:var(--radius-m);background:var(--surface);overflow:hidden}
   .chat-host .app{height:100%;padding:0}
 }
 .attach{font-size:var(--size-small);min-height:var(--tap)}
 .pending,.files{display:flex;flex-wrap:wrap;gap:var(--gap-s);padding:0 var(--gap-s)}
-.file{display:flex;flex-direction:column;gap:var(--gap-xs);font-size:var(--size-small);color:var(--text-muted);max-width:160px}
-.file img{max-width:160px;max-height:120px;border-radius:var(--radius-s);object-fit:cover;border:1px solid var(--line)}
+.file{display:flex;flex-direction:column;gap:var(--gap-xs);font-size:var(--size-small);color:var(--text-muted);flex:0 1 180px;max-width:180px;min-width:0;overflow:hidden}
+.file .cap{display:flex;max-width:180px;white-space:nowrap;overflow:hidden}
+.file .cap span:last-child{flex:0 0 auto}
+.file .nm{overflow:hidden;text-overflow:ellipsis;min-width:0}
+.msg.owner .file{align-items:flex-end}
+.file img{max-width:180px;max-height:140px;border-radius:var(--radius-s);object-fit:cover;border:1px solid var(--line)}
 .msg.owner .files{justify-content:flex-end;padding:0}
 .composer.drop{outline:2px dashed var(--focus);outline-offset:2px}
 .newdot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--live-dot);margin-left:var(--gap-xs);vertical-align:middle}
@@ -345,7 +352,7 @@ kbd{font-family:var(--mono);font-size:var(--size-small);border:1px solid var(--l
     <p class="hint" id="sec-note"></p>
   </div>
   <div class="row"><button class="link" id="notif" type="button" hidden>Turn on notifications</button><button class="link" id="forget" type="button">Disconnect this device</button></div>
-  <p class="hint" id="app-version">App version 44, 5 December 2026: attach files, after review.</p>
+  <p class="hint" id="app-version">App version 45, 5 December 2026: a tidier chat.</p>
 </div></section>
 
 <script src="app.js"></script>
