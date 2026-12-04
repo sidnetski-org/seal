@@ -118,9 +118,72 @@ textarea.field{min-height:110px;resize:vertical}
 .masked{filter:blur(6px);user-select:none}
 .check{font-family:var(--mono);font-weight:600;color:var(--text)}
 .err{color:var(--danger);font-size:var(--size-small);margin-top:var(--gap-s)}
+
+/* The panel: Decide, Work and Ideas. Beside the chat on a wide screen; a full-screen sheet on a phone. */
+.shell{height:100dvh}
+.panel{background:var(--surface);overflow-y:auto;overscroll-behavior:contain;padding:env(safe-area-inset-top) var(--gap-l) var(--gap-xl)}
+.panel-in{max-width:860px;margin:0 auto;display:flex;flex-direction:column;gap:var(--gap-l);padding-top:var(--gap-m)}
+.pv{display:flex;flex-direction:column;gap:var(--gap-l)}
+.panel-bar{display:flex;align-items:center;justify-content:space-between;gap:var(--gap-s);flex-wrap:wrap}
+.seg .n{font-weight:400;color:var(--text-muted);margin-left:var(--gap-xs)}
+.seg .n.hot{background:var(--accent);color:var(--accent-text);border-radius:99px;padding:0 var(--gap-s);font-weight:600;font-size:var(--size-small)}
+.pcard{background:var(--surface-raised);border:1px solid var(--line);border-radius:var(--radius-m);padding:var(--gap-l);display:flex;flex-direction:column;gap:var(--gap-m)}
+.pcard h3{font-size:var(--size-body);font-weight:600;margin:0}
+.pcard p{margin:0}
+.prow{display:flex;gap:var(--gap-s);align-items:baseline;flex-wrap:wrap}
+.prow.spread{justify-content:space-between}
+.tag{font-size:var(--size-small);border:1px solid var(--line);border-radius:99px;padding:0 var(--gap-s);color:var(--text-muted);white-space:nowrap}
+.tag.bad{color:var(--danger);border-color:var(--danger)}
+.small{font-size:var(--size-small)} .muted{color:var(--text-muted)}
+.rec{background:var(--surface);border-radius:var(--radius-s);padding:var(--gap-m)}
+.opts{border-collapse:collapse;width:100%;font-size:var(--size-small)}
+.opts th,.opts td{text-align:left;vertical-align:top;padding:var(--gap-s) var(--gap-m) var(--gap-s) 0;border-top:1px solid var(--line)}
+.opts thead th{border-top:0;color:var(--text-muted);font-weight:600}
+.pcard .btn{font-weight:400} .pcard .btn.primary{font-weight:600}
+.btn.sm{min-height:36px;padding:0 var(--gap-m);font-size:var(--size-small)}
+.steps{list-style:none;margin:0;padding:0}
+.steps li{position:relative;padding:0 0 var(--gap-m) var(--gap-xl)}
+.steps li::before{content:"";position:absolute;left:5px;top:7px;width:10px;height:10px;border-radius:50%;border:2px solid var(--text-muted);background:var(--surface-raised);z-index:1}
+.steps li::after{content:"";position:absolute;left:9px;top:9px;bottom:-9px;width:2px;background:var(--line)}
+.steps li:last-child{padding-bottom:0} .steps li:last-child::after{display:none}
+.steps .done{color:var(--text-muted)} .steps .done::before{background:var(--text);border-color:var(--text)} .steps .done::after{background:var(--text)}
+.steps .current{font-weight:600} .steps .current::before{background:var(--live-dot);border-color:var(--live-dot);animation:pulse 1.6s ease-in-out infinite}
+.steps .failed{color:var(--danger)} .steps .failed::before{background:var(--danger);border-color:var(--danger)}
+.steps .failed .t,.steps .dropped .t{text-decoration:line-through} .steps .dropped{color:var(--text-muted)}
+@media (prefers-reduced-motion:reduce){.steps .current::before{animation:none}}
+.plain{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:var(--gap-xs)}
+.panel-open{display:block;width:100%;text-align:center}
+.panel .field{margin-top:var(--gap-s)}
+.panel textarea.field{min-height:72px}
+@media (max-width:999px){
+  .panel{position:fixed;inset:0;z-index:1} .panel:not(.open){display:none}
+  .opts,.opts thead,.opts tbody,.opts tr,.opts th,.opts td{display:block} .opts thead{display:none}
+  .opts td{border-top:0;padding:0 0 var(--gap-xs)} .opts tr{border-top:1px solid var(--line);padding:var(--gap-s) 0}
+  .opts td[data-h]::before{content:attr(data-h) ": ";color:var(--text-muted)}
+}
+@media (min-width:1000px){
+  .shell{display:grid;grid-template-columns:minmax(0,1fr) 440px}
+  .shell .app{border-left:1px solid var(--line)}
+  .panel{height:100dvh} #panel-close,.panel-open{display:none}
+}
 </style>
 </head>
 <body>
+<div class="shell">
+<aside class="panel" id="panel" aria-label="Decide, Work and Ideas"><div class="panel-in">
+  <div class="panel-bar">
+    <div class="seg" role="tablist">
+      <button id="pt-decide" role="tab" aria-selected="true" type="button">Decide<span class="n" id="pn-decide"></span></button>
+      <button id="pt-work" role="tab" aria-selected="false" type="button">Work<span class="n" id="pn-work"></span></button>
+      <button id="pt-ideas" role="tab" aria-selected="false" type="button">Ideas</button>
+    </div>
+    <button class="link" id="panel-close" type="button">Back to chat</button>
+  </div>
+  <p class="small muted" id="panel-sub"></p>
+  <div id="pv-decide" class="pv"></div>
+  <div id="pv-work" class="pv" hidden></div>
+  <div id="pv-ideas" class="pv" hidden></div>
+</div></aside>
 <div class="app">
   <header><div class="col bar">
     <div class="who"><h1>Sid</h1></div>
@@ -133,6 +196,7 @@ textarea.field{min-height:110px;resize:vertical}
   </div></main>
 
   <footer><div class="col">
+    <button class="link panel-open" id="panel-open" type="button">Decide · Work · Ideas</button>
     <p class="sidstate" id="sidstate" aria-live="polite"></p>
     <form class="composer" id="composer" autocomplete="off">
       <label for="input" class="vh">Message Sid</label>
@@ -145,6 +209,7 @@ textarea.field{min-height:110px;resize:vertical}
     <p class="hint ask" id="notif-ask" hidden>Get a notification when Sid replies? <button class="link" id="notif-yes" type="button">Turn on</button> <button class="link" id="notif-no" type="button">Not now</button></p>
     <p class="status" id="status" role="status"></p>
   </div></footer>
+</div>
 </div>
 
 <!-- First run: the shared phrase -->
@@ -187,7 +252,7 @@ textarea.field{min-height:110px;resize:vertical}
     <p class="hint" id="sec-note"></p>
   </div>
   <div class="row"><button class="link" id="notif" type="button" hidden>Turn on notifications</button><button class="link" id="forget" type="button">Disconnect this device</button></div>
-  <p class="hint">App version 20, 3 December 2026: red dot.</p>
+  <p class="hint">App version 21, 4 December 2026: Decide, Work and Ideas.</p>
 </div></section>
 
 <script src="app.js"></script>

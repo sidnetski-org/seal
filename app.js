@@ -89,8 +89,10 @@ function status(text, bad){
 function nearBottom(){const m=$('main');return m.scrollHeight-m.scrollTop-m.clientHeight<80}
 function show(m, mine, restored){
   if(seen.has(m.id)) return; seen.add(m.id);
+  if(!mine && typeof m.snapshot === 'string'){ takeSnapshot(m); return }
+  if(mine && !m.shown) m.shown = shownFor(m);
   const statusOnly = !mine && m.value === '' && m.status && typeof m.receipt !== 'string';
-  if(!restored && !statusOnly) chatPut({id:m.id, mine:!!mine, at:m.at, value:m.value, urgent:!!m.urgent, control:m.control||null, receipt:typeof m.receipt==='string'?m.receipt:null, status:m.status||null, doing:typeof m.doing==='string'?m.doing:null, eta:m.eta===undefined?null:m.eta, since:typeof m.since==='string'?m.since:null, ok:false});
+  if(!restored && !statusOnly) chatPut({id:m.id, mine:!!mine, at:m.at, value:m.value, urgent:!!m.urgent, control:m.control||null, receipt:typeof m.receipt==='string'?m.receipt:null, status:m.status||null, doing:typeof m.doing==='string'?m.doing:null, eta:m.eta===undefined?null:m.eta, since:typeof m.since==='string'?m.since:null, shown:m.shown||null, ok:false});
   if(!mine && (m.status === 'idle' || m.status === 'busy')){
     const t = Date.parse(m.at) || 0;
     if(t >= latestState){ latestState = t;
@@ -115,7 +117,7 @@ function show(m, mine, restored){
   const t = Date.parse(m.at) || 0; el.dataset.t = String(t);
   if(m.urgent || m.control === 'stop') el.classList.add('urgent');
   const body = document.createElement('div'); body.className = 'body';
-  body.textContent = m.control === 'stop' ? 'Stop requested' : m.value; el.appendChild(body);
+  body.textContent = m.control === 'stop' ? 'Stop requested' : (m.shown || m.value); el.appendChild(body);
   const meta = document.createElement('div'); meta.className = 'meta';
   meta.textContent = (m.urgent ? 'Urgent · ' : '') + (t ? new Date(t).toLocaleString('en-NZ',{weekday:'short',hour:'numeric',minute:'2-digit'}) : '');
   el.appendChild(meta);
@@ -159,9 +161,11 @@ async function restore(){
   if(restored) return; restored = true;
   const all = (await chatAll()).filter(r => Date.now() - (Date.parse(r.at)||0) < KEEP);
   all.sort((a,b) => (Date.parse(a.at)||0) - (Date.parse(b.at)||0));
-  for(const r of all) show({id:r.id, at:r.at, value:r.value, urgent:r.urgent, control:r.control, receipt:r.receipt||undefined, status:r.status||undefined, doing:r.doing||undefined, eta:r.eta===null?undefined:r.eta, since:r.since||undefined}, r.mine, true);
+  for(const r of all) show({id:r.id, at:r.at, value:r.value, urgent:r.urgent, control:r.control, receipt:r.receipt||undefined, status:r.status||undefined, doing:r.doing||undefined, eta:r.eta===null?undefined:r.eta, since:r.since||undefined, shown:r.shown||undefined}, r.mine, true);
   for(const r of all) if(r.ok){ const el=$('log').querySelector('[data-id="'+CSS.escape(r.id)+'"]'); if(el) markReceived(el) }
   const st = await kGet('state'); if(st && st.at) show({id:'state-'+st.at, from:'sid', at:st.at, value:'', status:st.status, doing:st.doing, since:st.since, step:st.step, light:st.light}, false, true);
+  for(const k of Object.keys(snaps)){ const v = await kGet('snap-'+k); if(v && !snaps[k]) snaps[k] = v }
+  answered = (await kGet('answered')) || {}; drawPanel();
   const s = await kGet('seq'); if(s && typeof s.sid==='number' && typeof s.owner==='number') seq = s;
   $('main').scrollTop = $('main').scrollHeight;
 }
@@ -192,6 +196,146 @@ $('stop').onclick = async () => {
   finally{ $('stop').disabled = false }
 };
 
+// ---- The panel: Decide, Work and Ideas (ai-laptop docs/owner-loop.md) ----
+// Sid sends each as a sealed snapshot that replaces the last one; nothing here is kept in the conversation. The
+// owner's answers and ideas go back as sealed owner messages. Everything is drawn as text, never as markup.
+const snaps = {cards:null, work:null, ideas:null}, partial = {};
+let answered = {}, tab = 'decide', confirming = null, othering = null, noting = null;
+// What the owner has typed in the panel survives a redraw (a new snapshot can arrive mid-sentence).
+const drafts = {};
+function keep(input, key){ input.value = drafts[key] || ''; input.addEventListener('input', () => { drafts[key] = input.value }); return input }
+function shownFor(m){
+  if(m.control === 'answer') return 'Decision answered: ' + (m.choice === 'other' ? 'something else' : m.choice) + (m.note ? '\n' + m.note : '');
+  if(m.control === 'idea') return m.op === 'add' ? 'Idea added: ' + m.title : m.op === 'comment' ? 'Comment on an idea: ' + m.text : m.op === 'order' ? 'Ideas reordered' : 'Idea changed';
+  return '';
+}
+function takeSnapshot(m){
+  const k = m.snapshot; if(!(k in snaps) || typeof m.snap !== 'string') return;
+  const at = Date.parse(m.at) || 0; if(snaps[k] && at < snaps[k].at) return;
+  const parts = Number.isInteger(m.parts) && m.parts > 0 && m.parts <= 20 ? m.parts : 1, part = Number.isInteger(m.part) ? m.part : 1;
+  let p = partial[k]; if(!p || p.snap !== m.snap) p = partial[k] = {snap:m.snap, parts, got:{}};
+  p.got[part] = m; if(Object.keys(p.got).length < p.parts) return;   // keep the old one until every part is here
+  const first = p.got[1] || m, items = [];
+  for(let i = 1; i <= p.parts; i++) if(p.got[i] && Array.isArray(p.got[i].items)) items.push(...p.got[i].items);
+  snaps[k] = {at, items, updated:first.updated || m.at, next:Array.isArray(first.next) ? first.next : [], done:Array.isArray(first.done) ? first.done : []};
+  delete partial[k]; kPut('snap-'+k, snaps[k]);
+  if(k === 'cards'){ const live = new Set(items.map(c => c.id + '|' + c.v)); for(const id of Object.keys(answered)) if(!live.has(id + '|' + answered[id].v)) delete answered[id]; kPut('answered', answered) }
+  drawPanel();
+}
+const el = (tag, cls, text) => { const e = document.createElement(tag); if(cls) e.className = cls; if(text !== undefined && text !== null) e.textContent = String(text); return e };
+const str = (v, n) => typeof v === 'string' ? v.slice(0, n || 600) : '';
+function ago(t){ const s = Math.max(0, Math.floor((Date.now() - t) / 1000)); return s < 60 ? 'just now' : s < 3600 ? Math.floor(s/60) + ' min ago' : s < 86400 ? Math.floor(s/3600) + ' h ago' : new Date(t).toLocaleDateString('en-NZ', {weekday:'short', day:'numeric', month:'short'}) }
+function soFar(since){ const t = Date.parse(since); if(!t) return ''; const min = Math.max(0, Math.floor((Date.now() - t) / 60000)); return min < 1 ? 'just started' : min < 60 ? min + ' min so far' : Math.floor(min/60) + ' h ' + (min%60) + ' min so far' }
+function btn(text, cls, fn){ const b = el('button', 'btn ' + (cls || ''), text); b.type = 'button'; b.onclick = fn; return b }
+async function act(extra, done){
+  try{ await send('', extra); status(done) }
+  catch(err){ status('Not sent: ' + (err.message || 'an error') + '. Try again, or tell Sid in the chat.', true); return false }
+  return true;
+}
+function drawDecide(root){
+  const cards = snaps.cards ? snaps.cards.items.filter(c => c && typeof c.id === 'string' && Array.isArray(c.options)) : [];
+  if(!snaps.cards){ root.append(el('p', 'muted', 'Decisions Sid needs from you will show here.')); return }
+  if(!cards.length){ root.append(el('p', 'muted', 'Nothing is waiting on you.')); return }
+  for(const c of cards){
+    const card = el('div', 'pcard'), oneWay = c.door !== 'two-way';
+    const head = el('div', 'prow spread'); head.append(el('h3', '', str(c.question)));
+    const tags = el('div', 'prow'); if(c.kind){ const k = str(c.kind, 30); tags.append(el('span', 'tag', k.charAt(0).toUpperCase() + k.slice(1))) }
+    tags.append(el('span', 'tag' + (oneWay ? ' bad' : ''), oneWay ? 'Cannot be undone easily' : 'Easily undone')); head.append(tags); card.append(head);
+    const rec = el('p', 'rec'); const b = el('strong', '', 'Sid recommends: ' + str(c.rec, 200) + '.'); rec.append(b);
+    if(c.undo) rec.append(' Undo: ' + str(c.undo, 300)); card.append(rec);
+    const table = el('table', 'opts'), th = el('thead'), hr = el('tr'); ['Option','For','Against'].forEach(h => hr.append(el('th', '', h))); th.append(hr); table.append(th);
+    const tb = el('tbody'); for(const o of c.options){ const tr = el('tr'), td = el('td'); td.append(el('strong', '', str(o.label, 200))); if(o.label === c.rec) td.append(' (recommended)');
+      const f = el('td', '', str(o.for)); f.dataset.h = 'For'; const a = el('td', '', str(o.against)); a.dataset.h = 'Against'; tr.append(td, f, a); tb.append(tr) }
+    table.append(tb); card.append(table);
+    card.append(el('p', 'small muted', 'Waits for you.' + (c.cost_of_waiting ? ' Cost of waiting: ' + str(c.cost_of_waiting, 300) : '')));
+    const done = answered[c.id];
+    if(done && done.v === c.v){ card.append(el('p', '', 'You answered: ' + (done.choice === 'other' ? 'something else' : done.choice) + '. Sid will confirm in the chat.')) }
+    else if(confirming && confirming.id === c.id){
+      const row = el('div', 'prow'); row.append(el('span', '', 'This cannot be undone easily.'),
+        btn('Confirm: ' + confirming.choice, 'primary', () => answer(c, confirming.choice, '')), btn('Cancel', '', () => { confirming = null; drawPanel() })); card.append(row);
+    } else if(othering === c.id){
+      const ta = el('textarea', 'field'); ta.placeholder = 'Suggest something else, or ask for more information or a deep dive'; ta.maxLength = 2000; keep(ta, 'other-'+c.id);
+      const row = el('div', 'prow'); row.append(btn('Send', 'primary', () => { const v = ta.value.trim(); if(v) answer(c, 'other', v); else ta.focus() }), btn('Cancel', '', () => { othering = null; drawPanel() }));
+      card.append(ta, row); setTimeout(() => ta.focus(), 0);
+    } else {
+      const row = el('div', 'prow');
+      for(const o of c.options){ const label = str(o.label, 200); row.append(btn(label, label === c.rec ? 'primary' : '', () => { if(oneWay){ confirming = {id:c.id, choice:label}; othering = null; drawPanel() } else answer(c, label, '') })) }
+      row.append(btn('Other…', '', () => { othering = c.id; confirming = null; drawPanel() })); card.append(row);
+    }
+    root.append(card);
+  }
+}
+async function answer(c, choice, note){
+  confirming = null; othering = null;
+  if(await act({control:'answer', card:c.id, v:c.v, choice, note}, 'Answer sent.')){ answered[c.id] = {v:c.v, choice}; kPut('answered', answered); drafts['other-'+c.id] = '' }
+  drawPanel();
+}
+function drawWork(root){
+  const w = snaps.work; if(!w){ root.append(el('p', 'muted', 'What Sid and its helpers are working on will show here.')); return }
+  const items = w.items.filter(c => c && typeof c.title === 'string');
+  if(!items.length) root.append(el('p', 'muted', 'Nothing is running.'));
+  for(const c of items){
+    const card = el('div', 'pcard'), head = el('div', 'prow spread'); head.append(el('h3', '', (c.kind === 'helper' ? 'Helper: ' : c.kind === 'job' ? 'In the background: ' : 'Sid: ') + str(c.title, 200)));
+    const side = el('div', 'prow'); if(c.stalled) side.append(el('span', 'tag bad', 'Stalled' + (Date.parse(c.updated) ? ', no step for ' + Math.floor((Date.now() - Date.parse(c.updated)) / 60000) + ' min' : '')));
+    side.append(el('span', 'small muted', soFar(c.since))); head.append(side); card.append(head);
+    if(Array.isArray(c.steps) && c.steps.length){ const ol = el('ol', 'steps');
+      for(const st of c.steps){ const li = el('li', ['done','current','failed','dropped'].includes(st.state) ? st.state : ''); li.append(el('span', 't', str(st.text, 300))); ol.append(li) } card.append(ol) }
+    root.append(card);
+  }
+  if(w.next.length){ const card = el('div', 'pcard'); card.append(el('h3', '', 'Up next')); const ul = el('ul', 'plain'); w.next.slice(0, 8).forEach(t => ul.append(el('li', '', str(t, 200)))); card.append(ul); root.append(card) }
+  if(w.done.length){ const card = el('div', 'pcard'); card.append(el('h3', '', 'Done today')); const ul = el('ul', 'plain');
+    w.done.slice(0, 20).forEach(d => { const li = el('li', '', '✓ ' + str(d && d.title, 200)); const t = Date.parse(d && d.ended); if(t) li.append(el('span', 'small muted', ' ' + new Date(t).toLocaleTimeString('en-NZ', {hour:'numeric', minute:'2-digit'}))); ul.append(li) }); card.append(ul); root.append(card) }
+}
+const STATE_WORDS = {new:'New', planned:'Planned', building:'Being built', done:'Done', dropped:'Dropped'};
+function drawIdeas(root){
+  const add = el('div', 'pcard'); add.append(el('h3', '', 'Add an idea'));
+  const title = el('input', 'field'); title.type = 'text'; title.maxLength = 120; title.placeholder = 'An idea, a wish or feedback, in a line'; keep(title, 'idea-title');
+  const detail = el('textarea', 'field'); detail.maxLength = 1000; detail.placeholder = 'More detail, if you like'; keep(detail, 'idea-detail');
+  const row = el('div', 'prow'); row.append(btn('Add', 'primary', async () => { const t = title.value.trim(); if(!t){ title.focus(); return }
+    if(await act({control:'idea', op:'add', title:t, detail:detail.value.trim()}, 'Idea sent. It shows on the board within a minute.')){ title.value = ''; detail.value = ''; drafts['idea-title'] = drafts['idea-detail'] = '' } }));
+  add.append(title, detail, row); root.append(add);
+  const list = snaps.ideas ? snaps.ideas.items.filter(i => i && typeof i.id === 'string') : [];
+  if(!snaps.ideas){ root.append(el('p', 'muted', 'The board of ideas and future updates will show here.')); return }
+  root.append(el('p', 'small muted', 'In order of priority. Move an idea up or down to change it.'));
+  list.forEach((it, n) => {
+    const card = el('div', 'pcard'), head = el('div', 'prow spread'); head.append(el('h3', '', str(it.title, 120)));
+    head.append(el('span', 'tag', STATE_WORDS[it.state] || str(it.state, 20))); card.append(head);
+    if(it.detail) card.append(el('p', '', str(it.detail, 1000)));
+    if(it.why) card.append(el('p', 'small muted', 'Why: ' + str(it.why, 300)));
+    card.append(el('p', 'small muted', 'From ' + (it.who === 'owner' ? 'you' : it.who === 'sid' ? 'Sid' : 'a chat') + (Date.parse(it.when) ? ', ' + ago(Date.parse(it.when)) : '')));
+    (Array.isArray(it.comments) ? it.comments : []).slice(-10).forEach(c => card.append(el('p', 'small', (c.who === 'owner' ? 'You: ' : c.who === 'sid' ? 'Sid: ' : 'A chat: ') + str(c && c.text, 600))));
+    if(noting === it.id){
+      const ta = el('textarea', 'field'); ta.maxLength = 1000; ta.placeholder = 'Your comment'; keep(ta, 'note-'+it.id);
+      const r = el('div', 'prow'); r.append(btn('Send', 'primary sm', async () => { const v = ta.value.trim(); if(!v){ ta.focus(); return } if(await act({control:'idea', op:'comment', id:it.id, text:v}, 'Comment sent.')){ drafts['note-'+it.id] = ''; noting = null; drawPanel() } }), btn('Cancel', 'sm', () => { noting = null; drawPanel() }));
+      card.append(ta, r); setTimeout(() => ta.focus(), 0);
+    } else {
+      const r = el('div', 'prow'), ids = list.map(x => x.id);
+      const move = to => { const a = ids.slice(); a.splice(to, 0, a.splice(n, 1)[0]); act({control:'idea', op:'order', ids:a}, 'New order sent. It shows within a minute.') };
+      if(n > 0) r.append(btn('Move up', 'sm', () => move(n - 1))); if(n < list.length - 1) r.append(btn('Move down', 'sm', () => move(n + 1)));
+      r.append(btn('Comment', 'sm', () => { noting = it.id; drawPanel() })); card.append(r);
+    }
+    root.append(card);
+  });
+}
+function drawPanel(){
+  const waiting = snaps.cards ? snaps.cards.items.filter(c => c && !(answered[c.id] && answered[c.id].v === c.v)).length : 0;
+  const running = snaps.work ? snaps.work.items.length : 0;
+  $('pn-decide').textContent = waiting ? String(waiting) : ''; $('pn-decide').className = 'n' + (waiting ? ' hot' : '');
+  $('pn-work').textContent = running ? running + ' running' : '';
+  $('panel-open').textContent = (waiting ? waiting + ' waiting on you' : 'Decide') + ' · ' + (running ? running + ' running' : 'Work') + ' · Ideas';
+  for(const t of ['decide','work','ideas']){ $('pt-'+t).setAttribute('aria-selected', String(t === tab)); $('pv-'+t).hidden = t !== tab }
+  const src = tab === 'decide' ? snaps.cards : tab === 'work' ? snaps.work : snaps.ideas, when = src && (Date.parse(src.updated) || src.at);
+  $('panel-sub').textContent = when ? 'Updated ' + ago(when) : '';
+  const root = $('pv-'+tab); root.textContent = '';
+  if(tab === 'decide') drawDecide(root); else if(tab === 'work') drawWork(root); else drawIdeas(root);
+}
+for(const t of ['decide','work','ideas']) $('pt-'+t).onclick = () => { tab = t; confirming = othering = noting = null; drawPanel() };
+$('panel-open').onclick = () => { $('panel').classList.add('open'); drawPanel() };
+$('panel-close').onclick = () => $('panel').classList.remove('open');
+// Times so far and "updated" move on by themselves, unless the owner is typing in the panel.
+setInterval(() => { if(!document.hidden && !$('panel').contains(document.activeElement)) drawPanel() }, 30000);
+drawPanel();
+
 // ---- Setup ----
 $('phrase').addEventListener('input', async () => { const p = norm($('phrase').value); $('fp').textContent = p ? await fingerprint(p) : 'none yet' });
 $('setup-f').addEventListener('submit', async e => {
@@ -206,7 +350,7 @@ $('setup-f').addEventListener('submit', async e => {
   }catch(err){ $('setup-err').textContent = 'This device would not keep the key ('+(err && err.name ? err.name : 'unknown')+'). Try again, or use another browser.' }
   finally{ $('connect').disabled = false }
 });
-$('forget').onclick = async () => { if(canPush) await pushOff(); kPut('notif',null); chatKeyP = null; await dbDel(); await chatWipe(); restored = false; seq = {sid:0, owner:0}; saved = null; relayTok = null; clearLog(); $('secrets').hidden = true; $('setup').hidden = false };
+$('forget').onclick = async () => { if(canPush) await pushOff(); kPut('notif',null); for(const k of Object.keys(snaps)){ snaps[k]=null; kPut('snap-'+k,null) } answered={}; kPut('answered',null); drawPanel(); chatKeyP = null; await dbDel(); await chatWipe(); restored = false; seq = {sid:0, owner:0}; saved = null; relayTok = null; clearLog(); $('secrets').hidden = true; $('setup').hidden = false };
 
 // ---- Secrets: seal for Sid, open from Sid ----
 let mode = 'seal';
