@@ -73,7 +73,7 @@ function drawState(){
 function lower(t){ return t && /^[A-Z][a-z]/.test(t) ? t[0].toLowerCase() + t.slice(1) : t }
 setInterval(drawState, 30000);
 const LIGHTS = ['idle','busy','bg','worker','waiting','stopped'];
-const QUIET = ['answer','confirm','idea','checkins'];
+const QUIET = ['answer','confirm','idea','checkins','quiet','propose'];
 let seq = {sid:0, owner:0}, live = false, gen = 0;
 // Errors stay until dismissed, with the time, so they can be read and screenshotted; other notes may be replaced.
 let pinned = false;
@@ -418,13 +418,28 @@ function drawSettings(root){
     if(await act({control:'checkins', times}, 'Sent. Sid sets the new times and confirms in the chat.')){ delete drafts['checkins'] }
   }));
   card.append(box, row); root.append(card);
-  const other = el('div', 'pcard'); other.append(el('h3', '', 'Also set on the laptop'));
-  const line = (label, value) => { const d = el('div', 'setting'); d.append(el('span', '', label), el('span', 'muted', value)); other.append(d) };
-  line('Quiet hours (only an emergency notifies you)', st && st.quiet ? clock(st.quiet.from) + ' to ' + clock(st.quiet.to) : '10:00 pm to 7:00 am');
-  line('Claude usage Sid may use each week', st && st.usage_stop !== null ? 'up to ' + st.usage_stop + '% of the account' : 'up to 95% of the account');
-  line('Weekly top-up Sid plans around', st && st.topup ? st.topup : 'NZ$30');
-  other.append(el('p', 'small muted', 'To change these, tell Sid in the chat. They become editable here next.'));
-  root.append(other);
+  // Quiet hours change at once. The usage stop and the top-up are standing rules about resources, so a change is a
+  // proposal: Sid raises it as a decision card, and only a confirmed card changes it.
+  const known = (v, f) => v === null || v === undefined || v === '' ? 'not known' : f(v);
+  const q = el('div', 'pcard'); q.append(el('h3', '', 'Quiet hours'), el('p', 'small muted', 'Only an emergency notifies you between these hours. Whole hours.'));
+  q.append(el('p', '', 'Now: ' + known(st && st.quiet, v => clock(v.from) + ' to ' + clock(v.to))));
+  const hour = (id, val) => { const sel = el('select', 'field'); sel.setAttribute('aria-label', id); for(let h = 0; h < 24; h++){ const o = el('option', '', clock(String(h).padStart(2, '0') + ':00')); o.value = String(h).padStart(2, '0') + ':00'; sel.append(o) } sel.value = val; return sel };
+  const qf = hour('From', (drafts['quiet-from'] || (st && st.quiet ? st.quiet.from : '22:00'))), qt = hour('To', (drafts['quiet-to'] || (st && st.quiet ? st.quiet.to : '07:00')));
+  qf.onchange = () => { drafts['quiet-from'] = qf.value }; qt.onchange = () => { drafts['quiet-to'] = qt.value };
+  const qr = el('div', 'times'); qr.append(el('span', '', 'From'), qf, el('span', '', 'to'), qt);
+  const qb = el('div', 'prow'); qb.append(btn('Save', 'primary sm', async () => { if(qf.value === qt.value){ note('From and to must differ.', true); return }
+    if(await act({control:'quiet', start:qf.value, end:qt.value}, 'Sent. Sid sets the quiet hours and confirms in the chat.')){ delete drafts['quiet-from']; delete drafts['quiet-to'] } }));
+  q.append(qr, qb); root.append(q);
+  const r = el('div', 'pcard'); r.append(el('h3', '', 'Resources'), el('p', 'small muted', 'A change here is a proposal: Sid raises it as a decision for you to confirm in Decide.'));
+  const us = el('input', 'field'); us.type = 'number'; us.min = '50'; us.max = '98'; us.step = '1'; us.value = drafts['usage'] || (st && st.usage_stop !== null ? String(st.usage_stop) : ''); us.setAttribute('aria-label', 'Usage stop, per cent'); us.style.width = '6em'; us.oninput = () => { drafts['usage'] = us.value };
+  const ur = el('div', 'setting'); ur.append(el('span', '', 'Claude usage Sid may use each week: ' + known(st && st.usage_stop, v => 'up to ' + v + '% of the account')));
+  const ub = el('div', 'times'); ub.append(us, el('span', '', '%'), btn('Propose', 'sm', async () => { const v = Number(us.value); if(!Number.isInteger(v) || v < 50 || v > 98){ note('Choose a whole number from 50 to 98. The last 2% is always yours.', true); return }
+    if(await act({control:'propose', setting:'usage_stop', proposed:v}, 'Proposed. It comes back as a decision card to confirm.')) delete drafts['usage'] })); ur.append(ub); r.append(ur);
+  const tu = el('input', 'field'); tu.type = 'text'; tu.maxLength = 40; tu.placeholder = 'For example NZ$40 a week'; tu.value = drafts['topup'] || ''; tu.setAttribute('aria-label', 'Weekly top-up'); tu.oninput = () => { drafts['topup'] = tu.value };
+  const tr = el('div', 'setting'); tr.append(el('span', '', 'Weekly top-up Sid plans around: ' + known(st && st.topup, v => v)));
+  const tb = el('div', 'times'); tb.append(tu, btn('Propose', 'sm', async () => { const v = tu.value.trim(); if(!v){ tu.focus(); return }
+    if(await act({control:'propose', setting:'topup', proposed:v}, 'Proposed. It comes back as a decision card to confirm.')) delete drafts['topup'] })); tr.append(tb); r.append(tr);
+  root.append(r);
   const dev = el('div', 'pcard'); dev.append(el('h3', '', 'This device'));
   if(canPush){ const on = Notification.permission === 'granted' && notifOn; dev.append(el('p', '', 'Notifications: ' + (on ? 'on' : 'off')), (() => { const r = el('div', 'prow'); r.append(btn(on ? 'Turn off notifications' : 'Turn on notifications', 'sm', async () => { try{ on ? await pushOff() : await pushOn() }catch(e){ note('Notifications could not be changed: ' + (e.message || 'an error'), true) } notifOn = (await kGet('notif')) === 'on'; lastSig = ''; drawPanel() })); return r })()) }
   else dev.append(el('p', 'muted', 'This browser cannot show notifications. On an iPhone, open Sid from the home screen.'));
