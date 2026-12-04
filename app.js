@@ -210,7 +210,7 @@ $('stop').onclick = async () => {
 // ---- The panel: Decide, Work and Ideas (ai-laptop docs/owner-loop.md) ----
 // Sid sends each as a sealed snapshot that replaces the last one; nothing here is kept in the conversation. The
 // owner's answers and ideas go back as sealed owner messages. Everything is drawn as text, never as markup.
-const snaps = {cards:null, work:null, ideas:null, settings:null}, partial = Object.create(null), answered = Object.create(null);
+const snaps = {cards:null, work:null, ideas:null, settings:null, projects:null}, partial = Object.create(null), answered = Object.create(null);
 let tab = 'decide', again = Object.create(null), othering = null, noting = null, focusNext = false, sending = false, lastSig = '';
 // What the owner has typed in the panel survives a redraw (a new snapshot can arrive mid-sentence).
 const drafts = Object.create(null);
@@ -238,11 +238,31 @@ function clean(k, items, first){
       if(typeof it.title !== 'string') continue;
       out.items.push({title:it.title.slice(0, 200), kind:['sid','helper','job'].includes(it.kind) ? it.kind : 'sid', since:str(it.since, 40), updated:str(it.updated, 40), stalled:it.stalled === true,
         steps:(Array.isArray(it.steps) ? it.steps : []).filter(st => isObj(st) && typeof st.text === 'string').slice(0, 40).map(st => ({text:st.text.slice(0, 300), state:['done','current','failed','dropped'].includes(st.state) ? st.state : ''}))});
+    } else if(k === 'projects'){
+      if(typeof it.id !== 'string' || typeof it.title !== 'string') continue;
+      const pg = isObj(it.page) ? it.page : {}, arr = v => Array.isArray(v) ? v : [];
+      const https = u => typeof u === 'string' && /^https:\/\/[^\s"<>]+$/.test(u) ? u.slice(0, 500) : '';
+      const doneList = v => arr(v).filter(d => isObj(d) && typeof d.title === 'string').slice(0, 40).map(d => ({title:d.title.slice(0, 200), result:str(d.result, 400), state:['failed','dropped'].includes(d.state) ? d.state : 'done', ended:str(d.ended, 40)}));
+      out.items.push({id:it.id.slice(0, 64), rank:Number.isFinite(it.rank) ? it.rank : 999, title:it.title.slice(0, 120), name:str(it.name, 60) || it.title.slice(0, 60), status:str(it.status, 300),
+        repo:https(it.repo), site:isObj(it.site) ? {ok:it.site.ok === true, detail:str(it.site.detail, 200)} : null, changed:isObj(it.changed) ? {when:str(it.changed.when, 40), what:str(it.changed.what, 300)} : null,
+        concerns_open:Number.isInteger(it.concerns_open) ? it.concerns_open : 0,
+        page:{about:str(pg.about, 600), links:arr(pg.links).filter(l => isObj(l) && typeof l.label === 'string' && https(l.url)).slice(0, 12).map(l => ({label:l.label.slice(0, 60), url:https(l.url)})),
+          running:arr(pg.running).filter(r => isObj(r) && typeof r.title === 'string').slice(0, 12).map(r => ({title:r.title.slice(0, 200), kind:['sid','helper','job'].includes(r.kind) ? r.kind : 'sid', since:str(r.since, 40), stalled:r.stalled === true, step:str(r.step, 200)})),
+          done_today:doneList(pg.done_today), done_week:doneList(pg.done_week),
+          questions:arr(pg.questions).filter(q => typeof q === 'string').slice(0, 20).map(q => q.slice(0, 400)),
+          cards:arr(pg.cards).filter(c => isObj(c) && typeof c.question === 'string').slice(0, 20).map(c => ({id:str(c.id, 64), question:c.question.slice(0, 300)})),
+          next:arr(pg.next).filter(t => typeof t === 'string').slice(0, 10).map(t => t.slice(0, 200)), costs:str(pg.costs, 400)}});
     } else {
       if(typeof it.id !== 'string' || typeof it.title !== 'string') continue;
       out.items.push({id:it.id.slice(0, 64), title:it.title.slice(0, 120), detail:str(it.detail, 1000), who:['owner','sid','chat'].includes(it.who) ? it.who : 'chat', when:str(it.when, 40), state:['new','planned','building','done','dropped'].includes(it.state) ? it.state : 'new', why:str(it.why, 300),
         comments:(Array.isArray(it.comments) ? it.comments : []).filter(c => isObj(c) && typeof c.text === 'string').slice(-20).map(c => ({id:str(c.id, 64), who:['owner','sid','chat'].includes(c.who) ? c.who : 'chat', text:c.text.slice(0, 600)}))});
     }
+  }
+  if(k === 'projects'){
+    out.items.sort((a, b) => a.rank - b.rank);
+    const arr = v => Array.isArray(v) ? v : [];
+    out.concerns = arr(first && first.concerns_all).filter(isObj).slice(0, 100).map(c => ({date:str(c.date, 40), project:str(c.project, 60), who:str(c.who, 60), concern:str(c.concern, 1000), answer:str(c.answer, 1000), outcome:str(c.outcome, 300)}));
+    out.disclosures = arr(first && first.disclosures_all).filter(isObj).slice(0, 100).map(d => ({date:str(d.date, 40), where:str(d.where, 200), what:str(d.what, 300), why:str(d.why, 300), approval:str(d.approval, 200)}));
   }
   if(k === 'work' && isObj(first)){
     out.next = (Array.isArray(first.next) ? first.next : []).filter(t => typeof t === 'string').slice(0, 8).map(t => t.slice(0, 200));
@@ -265,12 +285,14 @@ function takeSnapshot(m){
   if(!Number.isInteger(parts) || parts < 1 || parts > 20 || !Number.isInteger(part) || part < 1 || part > parts) return;
   const key = k + '|' + m.snap.slice(0, 64); let p = partial[key];
   if(!p || p.parts !== parts) p = partial[key] = {k, parts, at, got:{}};
-  p.got[part] = {items:Array.isArray(m.items) ? m.items : [], updated:m.updated, next:m.next, done:m.done, settings:m.settings};
+  p.got[part] = {items:Array.isArray(m.items) ? m.items : Array.isArray(m.rows) ? m.rows : [], updated:m.updated, next:m.next, done:m.done, settings:m.settings,
+    concerns:Array.isArray(m.concerns) ? m.concerns : [], disclosures:Array.isArray(m.disclosures) ? m.disclosures : [], disclosures_total:m.disclosures_total};
   let whole = true; for(let i = 1; i <= parts; i++) if(!p.got[i]) whole = false;
   if(!whole){ const keys = Object.keys(partial).filter(x => partial[x].k === k).sort((a, b) => partial[a].at - partial[b].at); while(keys.length > 3) delete partial[keys.shift()]; kPut('partial', partial); return }   // keep the old one until every part is here
   const items = []; for(let i = 1; i <= parts; i++) items.push(...p.got[i].items);
+  if(k === 'projects'){ p.got[1].concerns_all = []; p.got[1].disclosures_all = []; for(let i = 1; i <= parts; i++){ p.got[1].concerns_all.push(...p.got[i].concerns); p.got[1].disclosures_all.push(...p.got[i].disclosures) } }
   let c; try{ c = clean(k, items, p.got[1]) }catch(e){ delete partial[key]; return }
-  if(k === 'ideas') localOrder = null;
+  if(k === 'ideas'){ localOrder = null; for(const id of Object.keys(ideaState)) delete ideaState[id] }
   snaps[k] = {at, updated:str(p.got[1].updated, 40) || m.at, ...c, settings:k === 'settings' ? cleanSettings(p.got[1].settings) : null};
   for(const x of Object.keys(partial)) if(partial[x].k === k && partial[x].at <= at) delete partial[x];
   kPut('partial', partial); kPut('snap-'+k, snaps[k]);
@@ -374,7 +396,7 @@ function drawWork(root){
 }
 // Ideas are proposals until the owner presses Implement (owner, 5 December). Drag by the handle to reorder.
 const STATE_WORDS = {new:'Proposal', planned:'To implement', building:'Being built', done:'Done', dropped:'Dropped'};
-let ideaAsk = null, localOrder = null;   // localOrder: the owner's new order, shown until Sid's snapshot catches up
+let ideaAsk = null, localOrder = null; const ideaState = Object.create(null);   // the owner's Implement or Stop, shown at once until Sid's snapshot arrives   // localOrder: the owner's new order, shown until Sid's snapshot catches up
 function ideaList(){
   const list = snaps.ideas ? snaps.ideas.items : [];
   if(!localOrder) return list;
@@ -410,7 +432,8 @@ function drawIdeas(root){
   const list = ideaList();
   root.append(el('p', 'small muted', 'In order of priority: drag by ⋮⋮ to reorder. Ideas are only proposals until you press Implement.'));
   const box = el('div', 'pv'); root.append(box);
-  list.forEach((it, n) => {
+  list.forEach((it0, n) => {
+    const it = ideaState[it0.id] ? {...it0, state:ideaState[it0.id]} : it0; if(it.state === 'deleted') return;
     const card = el('div', 'pcard idea'), head = el('div', 'prow spread'), left = el('div', 'prow');
     left.append(dragHandle(card, box, n, list), el('h3', '', it.title)); head.append(left);
     head.append(el('span', 'tag' + (it.state === 'planned' || it.state === 'building' ? ' on' : ''), STATE_WORDS[it.state] || it.state)); card.append(head);
@@ -424,6 +447,7 @@ function drawIdeas(root){
       const r = el('div', 'rec'), b = el('div', 'prow');
       r.append(el('p', '', ideaAsk.op === 'implement' ? 'Implement "' + it.title + '"? Sid adds it to its work and builds it.' : ideaAsk.op === 'cancel' ? 'Stop "' + it.title + '"? It goes back to being a proposal.' : 'Delete "' + it.title + '" from the board?'));
       b.append(btn(ideaAsk.op === 'implement' ? 'Implement' : ideaAsk.op === 'cancel' ? 'Stop' : 'Delete', 'primary sm', async () => { const op = ideaAsk.op; ideaAsk = null;
+        if(op === 'implement') ideaState[it.id] = 'planned'; else if(op === 'cancel') ideaState[it.id] = 'new'; else if(op === 'delete') ideaState[it.id] = 'deleted';
         await act({control:'idea', op, idea:it.id}, op === 'implement' ? 'Sent to Sid to implement.' : op === 'cancel' ? 'Stopped; back to a proposal.' : 'Idea deleted.'); lastSig = ''; drawPanel() }),
         btn('Cancel', 'sm', () => { ideaAsk = null; lastSig = ''; drawPanel() }));
       r.append(b); card.append(r);
@@ -440,6 +464,53 @@ function drawIdeas(root){
     }
     box.append(card);
   });
+}
+// ---- Projects: an overview, and a page for each project (owner's idea i17) ----
+let projSel = 'overview';
+function link(label, url){ const a = el('a', '', label); a.href = url; a.target = '_blank'; a.rel = 'noopener noreferrer'; return a }
+function doneLines(list){ const ul = el('ul', 'plain'); list.forEach(d => { const li = el('li', ''), head = el('div', 'prow');
+  head.append(el('span', d.state === 'done' ? 'tick' : d.state === 'failed' ? 'bad' : 'muted', d.state === 'done' ? '✓' : d.state === 'failed' ? '✕ Failed:' : '– Dropped:'), el('strong', '', d.title));
+  const t = Date.parse(d.ended); if(t) head.append(el('span', 'small muted', new Date(t).toLocaleString('en-NZ', {weekday:'short', hour:'numeric', minute:'2-digit'})));
+  li.append(head); if(d.result) li.append(el('p', 'small muted', d.result)); ul.append(li) }); return ul }
+function section(root, title, body){ const c = el('div', 'pcard'); c.append(el('h3', '', title)); body(c); root.append(c) }
+function drawProjects(root){
+  const pr = snaps.projects; if(!pr){ root.append(el('p', 'muted', 'A page for each project will show here.')); return }
+  const rows = pr.items, chips = el('div', 'seg chips');
+  const chip = (id, label, extra) => { const b = el('button', '', label); b.type = 'button'; b.setAttribute('aria-pressed', String(projSel === id)); if(extra) b.append(el('span', 'n hot', extra));
+    b.onclick = () => { projSel = id; lastSig = ''; drawPanel() }; chips.append(b) };
+  chip('overview', 'Overview'); rows.forEach(r => chip(r.id, r.name, r.page.cards.length ? String(r.page.cards.length) : ''));
+  root.append(chips);
+  const r = rows.find(x => x.id === projSel);
+  if(!r){ projSel = 'overview';
+    section(root, 'All projects', c => { rows.forEach(x => { const line = el('div', 'setting'), left = el('div', '');
+      const name = el('button', 'linkish', x.name); name.type = 'button'; name.onclick = () => { projSel = x.id; lastSig = ''; drawPanel() };
+      left.append(name, el('p', 'small muted', x.status + (x.changed && x.changed.what ? ' · Latest: ' + x.changed.what : '')));
+      const right = el('div', 'prow'); if(x.site) right.append(el('span', 'tag' + (x.site.ok ? '' : ' bad'), x.site.ok ? 'Site up' : 'Site down'));
+      if(x.concerns_open) right.append(el('span', 'tag bad', x.concerns_open + ' concern' + (x.concerns_open > 1 ? 's' : '')));
+      line.append(left, right); c.append(line) }) });
+    section(root, 'Concerns raised by agents', c => { if(!pr.concerns.length){ c.append(el('p', 'muted', 'None.')); return }
+      pr.concerns.slice().reverse().forEach(x => { c.append(el('p', 'small muted', [x.date, x.project, x.who].filter(Boolean).join(' · ')), el('p', '', '"' + x.concern + '"'));
+        if(x.answer || x.outcome) c.append(el('p', 'small muted', [x.answer && 'Answer: ' + x.answer, x.outcome && 'Outcome: ' + x.outcome].filter(Boolean).join(' · '))) }) });
+    section(root, 'Disclosures of who you are', c => { if(!pr.disclosures.length){ c.append(el('p', 'muted', 'None.')); return }
+      pr.disclosures.slice().reverse().forEach(x => c.append(el('p', '', [x.date, x.where, x.what, x.why && 'why: ' + x.why, x.approval && 'approved: ' + x.approval].filter(Boolean).join(' · ')))) });
+    return;
+  }
+  const pg = r.page;
+  section(root, r.title, c => { if(pg.about) c.append(el('p', '', pg.about)); c.append(el('p', 'muted', r.status));
+    const links = el('div', 'prow'); pg.links.forEach(l => links.append(link(l.label, l.url))); if(r.repo && !pg.links.some(l => l.url === r.repo)) links.append(link('Code', r.repo));
+    if(r.site) links.append(el('span', 'tag' + (r.site.ok ? '' : ' bad'), (r.site.ok ? 'Site up' : 'Site down') + (r.site.detail ? ': ' + r.site.detail : '')));
+    if(links.childNodes.length) c.append(links) });
+  if(pg.cards.length) section(root, 'Waiting on you', c => { pg.cards.forEach(x => { const line = el('div', 'prow spread'); line.append(el('span', '', x.question), btn('Open in Decide', 'sm', () => { tab = 'decide'; lastSig = ''; drawPanel() })); c.append(line) }) });
+  if(pg.questions.length) section(root, 'Questions for you', c => { const ul = el('ul', 'plain'); pg.questions.forEach(q => ul.append(el('li', '', q))); c.append(ul) });
+  if(pg.running.length) section(root, 'Running now', c => { pg.running.forEach(x => { const line = el('div', 'prow spread');
+    line.append(el('span', '', (x.kind === 'helper' ? 'Helper: ' : x.kind === 'job' ? 'In the background: ' : 'Sid: ') + x.title + (x.step ? ' · Now: ' + x.step : '')));
+    const side = el('div', 'prow'); if(x.stalled) side.append(el('span', 'tag bad', 'Stalled')); side.append(el('span', 'small muted', soFar(x.since))); line.append(side); c.append(line) }) });
+  section(root, 'Done today', c => { if(pg.done_today.length) c.append(doneLines(pg.done_today)); else c.append(el('p', 'muted', 'Nothing finished yet today.')) });
+  if(pg.done_week.length) section(root, 'Earlier this week', c => c.append(doneLines(pg.done_week.slice().reverse())));
+  if(pg.next.length) section(root, 'Up next', c => { const ul = el('ul', 'plain'); pg.next.forEach(t => ul.append(el('li', '', t))); c.append(ul) });
+  if(pg.costs) section(root, 'Costs', c => c.append(el('p', '', pg.costs)));
+  const mine = pr.concerns.filter(x => x.project === r.id || x.project === r.name);
+  if(mine.length) section(root, 'Concerns raised by agents', c => mine.slice().reverse().forEach(x => { c.append(el('p', 'small muted', [x.date, x.who].filter(Boolean).join(' · ')), el('p', '', '"' + x.concern + '"')); if(x.outcome) c.append(el('p', 'small muted', 'Outcome: ' + x.outcome)) }));
 }
 const clock = t => { const [h, m] = t.split(':').map(Number); return new Date(2000, 0, 1, h, m).toLocaleTimeString('en-NZ', {hour:'numeric', minute:'2-digit'}) };
 function drawSettings(root){
@@ -504,19 +575,19 @@ function drawPanel(tick){
     const running = snaps.work ? snaps.work.items.length : 0;
     $('pn-decide').textContent = waiting ? String(waiting) : ''; $('pn-decide').className = 'n' + (waiting ? ' hot' : '');
     $('pn-work').textContent = running ? running + ' running' : '';
-    $('panel-open').textContent = (waiting ? waiting + ' waiting on you' : 'Decide') + ' · ' + (running ? running + ' running' : 'Work') + ' · Ideas · Settings';
-    for(const t of ['decide','work','ideas','settings']){ $('pt-'+t).setAttribute('aria-selected', String(t === tab)); $('pv-'+t).hidden = t !== tab }
-    const src = tab === 'decide' ? snaps.cards : tab === 'work' ? snaps.work : tab === 'ideas' ? snaps.ideas : snaps.settings, when = src && (Date.parse(src.updated) || src.at);
+    $('panel-open').textContent = (waiting ? waiting + ' waiting on you' : 'Decide') + ' · ' + (running ? running + ' running' : 'Work') + ' · Projects · Ideas · Settings';
+    for(const t of ['decide','work','projects','ideas','settings']){ $('pt-'+t).setAttribute('aria-selected', String(t === tab)); $('pv-'+t).hidden = t !== tab }
+    const src = tab === 'decide' ? snaps.cards : tab === 'work' ? snaps.work : tab === 'projects' ? snaps.projects : tab === 'ideas' ? snaps.ideas : snaps.settings, when = src && (Date.parse(src.updated) || src.at);
     $('panel-sub').textContent = when ? 'Updated ' + ago(when) : '';
     // Rebuilt only when what it shows has changed, so buttons never move for no reason. The Work tab has no
     // answers to give, so its times may tick.
-    const sig = JSON.stringify([tab, src, tab === 'decide' ? [answered, again, othering] : tab === 'ideas' ? [noting, ideaAsk, localOrder] : tab === 'settings' ? [settingAsk, notifOn, typeof Notification === 'undefined' ? '' : Notification.permission, drafts['checkins']] : tick ? Math.floor(Date.now() / 30000) : 0]);
+    const sig = JSON.stringify([tab, src, tab === 'decide' ? [answered, again, othering] : tab === 'ideas' ? [noting, ideaAsk, localOrder, ideaState] : tab === 'projects' ? [projSel, tick ? Math.floor(Date.now() / 30000) : 0] : tab === 'settings' ? [settingAsk, notifOn, typeof Notification === 'undefined' ? '' : Notification.permission, drafts['checkins']] : tick ? Math.floor(Date.now() / 30000) : 0]);
     if(sig === lastSig) return; lastSig = sig;
     const root = $('pv-'+tab); root.textContent = '';
-    if(tab === 'decide') drawDecide(root); else if(tab === 'work') drawWork(root); else if(tab === 'ideas') drawIdeas(root); else drawSettings(root);
+    if(tab === 'decide') drawDecide(root); else if(tab === 'work') drawWork(root); else if(tab === 'ideas') drawIdeas(root); else if(tab === 'projects') drawProjects(root); else drawSettings(root);
   }catch(e){ lastSig = ''; try{ $('pv-'+tab).textContent = 'This view could not be drawn. The chat still works; tell Sid.' }catch(x){} }
 }
-for(const t of ['decide','work','ideas','settings']) $('pt-'+t).onclick = () => { tab = t; othering = noting = null; note(''); drawPanel() };
+for(const t of ['decide','work','projects','ideas','settings']) $('pt-'+t).onclick = () => { tab = t; othering = noting = null; note(''); drawPanel() };
 $('panel-open').onclick = () => { $('panel').classList.add('open'); drawPanel(); $('pt-'+tab).focus() };
 $('panel-close').onclick = () => { $('panel').classList.remove('open'); $('panel-open').focus() };
 // Times so far and "updated" move on by themselves, unless the owner is typing in the panel.

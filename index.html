@@ -134,6 +134,10 @@ textarea.field{min-height:110px;resize:vertical}
 .tag.on{color:var(--text);border-color:var(--text)}
 .btn.quiet{border-color:transparent;background:none;color:var(--text-muted)}
 .comment p{flex:1}
+.chips{flex-wrap:wrap;align-self:flex-start}
+.chips button[aria-pressed=true]{background:var(--surface-owner);color:var(--text)}
+.linkish{border:0;background:none;padding:0;font:inherit;font-weight:600;color:var(--text);cursor:pointer;text-align:left;text-decoration:underline;text-underline-offset:3px}
+.pcard a{color:var(--text);text-underline-offset:3px}
 .setting{display:flex;justify-content:space-between;align-items:flex-start;gap:var(--gap-l);flex-wrap:wrap;padding-top:var(--gap-m);border-top:1px solid var(--line)}
 .setting:first-of-type{border-top:0;padding-top:0}
 .times{display:flex;gap:var(--gap-s);flex-wrap:wrap;align-items:center}
@@ -190,6 +194,7 @@ textarea.field{min-height:110px;resize:vertical}
     <div class="seg" role="tablist">
       <button id="pt-decide" role="tab" aria-controls="pv-decide" aria-selected="true" type="button">Decide<span class="n" id="pn-decide"></span></button>
       <button id="pt-work" role="tab" aria-controls="pv-work" aria-selected="false" type="button">Work<span class="n" id="pn-work"></span></button>
+      <button id="pt-projects" role="tab" aria-controls="pv-projects" aria-selected="false" type="button">Projects</button>
       <button id="pt-ideas" role="tab" aria-controls="pv-ideas" aria-selected="false" type="button">Ideas</button>
       <button id="pt-settings" role="tab" aria-controls="pv-settings" aria-selected="false" type="button">Settings</button>
     </div>
@@ -199,6 +204,7 @@ textarea.field{min-height:110px;resize:vertical}
   <p class="status" id="panel-status" role="status" style="text-align:left;margin:0"></p>
   <div id="pv-decide" class="pv" role="tabpanel" aria-labelledby="pt-decide"></div>
   <div id="pv-work" class="pv" role="tabpanel" aria-labelledby="pt-work" hidden></div>
+  <div id="pv-projects" class="pv" role="tabpanel" aria-labelledby="pt-projects" hidden></div>
   <div id="pv-ideas" class="pv" role="tabpanel" aria-labelledby="pt-ideas" hidden></div>
   <div id="pv-settings" class="pv" role="tabpanel" aria-labelledby="pt-settings" hidden></div>
 </div></aside>
@@ -271,7 +277,7 @@ textarea.field{min-height:110px;resize:vertical}
     <p class="hint" id="sec-note"></p>
   </div>
   <div class="row"><button class="link" id="notif" type="button" hidden>Turn on notifications</button><button class="link" id="forget" type="button">Disconnect this device</button></div>
-  <p class="hint" id="app-version">App version 32, 5 December 2026: drag to resize the chat.</p>
+  <p class="hint" id="app-version">App version 33, 5 December 2026: a page for each project.</p>
 </div></section>
 
 <script src="app.js"></script>
