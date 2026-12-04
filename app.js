@@ -130,6 +130,7 @@ function show(m, mine, restored){
   const after = [...$('log').querySelectorAll('.msg')].find(x => Number(x.dataset.t) > t);
   $('log').insertBefore(el, after || null);
   if(mine && receipts.has(m.id)) markReceived(el);
+  if(!mine && !restored && typeof chatVisible === 'function' && !chatVisible()){ chatUnread = true; markChatDot() }
   if(stick || mine) $('main').scrollTop = $('main').scrollHeight;
 }
 function markReceived(el){if(el.dataset.ok)return;el.dataset.ok='1';chatAll().then(a=>{const r=a.find(x=>x.id===el.dataset.id);if(r&&!r.ok){r.ok=true;chatPut(r)}});const meta=el.querySelector('.meta');if(meta)meta.textContent+=' ✓'}
@@ -562,6 +563,7 @@ function drawSettings(root){
   const dev = el('div', 'pcard'); dev.append(el('h3', '', 'This device'));
   if(canPush){ const on = Notification.permission === 'granted' && notifOn; dev.append(el('p', '', 'Notifications: ' + (on ? 'on' : 'off')), (() => { const r = el('div', 'prow'); r.append(btn(on ? 'Turn off notifications' : 'Turn on notifications', 'sm', async () => { try{ on ? await pushOff() : await pushOn() }catch(e){ note('Notifications could not be changed: ' + (e.message || 'an error'), true) } notifOn = (await kGet('notif')) === 'on'; lastSig = ''; drawPanel() })); return r })()) }
   else dev.append(el('p', 'muted', 'This browser cannot show notifications. On an iPhone, open Sid from the home screen.'));
+  if(wide.matches){ const k = el('p', 'small'); k.append('Keyboard: '); const kb = el('kbd', '', MAC ? '⌘K' : 'Ctrl K'); k.append(kb, ' opens or closes the chat over any page; '); k.append(el('kbd', '', 'Esc'), ' closes it.'); dev.append(k) }
   dev.append(el('p', 'small muted', $('app-version') ? $('app-version').textContent : ''));
   root.append(dev);
 }
@@ -581,7 +583,7 @@ function projectTabs(){
     const b = el('button', 'ptab', r.name); b.type = 'button'; b.setAttribute('role', 'tab'); b.setAttribute('aria-controls', 'pv-projects');
     b.setAttribute('aria-selected', String(tab === 'projects' && projSel === r.id));
     if(r.page.cards.length) b.append(el('span', 'n hot', String(r.page.cards.length)));
-    b.onclick = () => { tab = 'projects'; projSel = r.id; othering = noting = null; note(''); lastSig = ''; drawPanel() };
+    b.onclick = () => { if(chatPlace !== 'home') placeChat('home'); tab = 'projects'; projSel = r.id; othering = noting = null; note(''); lastSig = ''; drawPanel() };
     bar.insertBefore(b, before);
   }
   $('pt-projects').textContent = 'All projects'; $('pt-projects').hidden = !rows.length;
@@ -594,7 +596,9 @@ function drawPanel(tick){
     $('pn-decide').textContent = waiting ? String(waiting) : ''; $('pn-decide').className = 'n' + (waiting ? ' hot' : '');
     $('pn-work').textContent = running ? running + ' running' : '';
     $('panel-open').textContent = (waiting ? waiting + ' waiting on you' : 'Decide') + ' · ' + (running ? running + ' running' : 'Work') + ' · Projects · Ideas · Settings';
-    for(const t of ['decide','work','projects','ideas','settings']){ $('pt-'+t).setAttribute('aria-selected', String(t === tab && !(t === 'projects' && projSel !== 'overview'))); $('pv-'+t).hidden = t !== tab }
+    for(const t of ['chat','decide','work','projects','ideas','settings']){ $('pt-'+t).setAttribute('aria-selected', String(t === tab && !(t === 'projects' && projSel !== 'overview'))); $('pv-'+t).hidden = t !== tab }
+    $('panel').classList.toggle('on-chat', tab === 'chat');
+    if(tab === 'chat'){ $('panel-sub').textContent = ''; return }
     const src = tab === 'decide' ? snaps.cards : tab === 'work' ? snaps.work : tab === 'projects' ? snaps.projects : tab === 'ideas' ? snaps.ideas : snaps.settings, when = src && (Date.parse(src.updated) || src.at);
     $('panel-sub').textContent = when ? 'Updated ' + ago(when) : '';
     // Rebuilt only when what it shows has changed, so buttons never move for no reason. The Work tab has no
@@ -605,33 +609,39 @@ function drawPanel(tick){
     if(tab === 'decide') drawDecide(root); else if(tab === 'work') drawWork(root); else if(tab === 'ideas') drawIdeas(root); else if(tab === 'projects') drawProjects(root); else drawSettings(root);
   }catch(e){ lastSig = ''; try{ $('pv-'+tab).textContent = 'This view could not be drawn. The chat still works; tell Sid.' }catch(x){} }
 }
-for(const t of ['decide','work','projects','ideas','settings']) $('pt-'+t).onclick = () => { tab = t; if(t === 'projects') projSel = 'overview'; othering = noting = null; note(''); drawPanel() };
+for(const t of ['chat','decide','work','projects','ideas','settings']) $('pt-'+t).onclick = () => { if(chatPlace === 'pop') placeChat('home'); tab = t; placeChat(t === 'chat' ? 'tab' : 'home'); if(t === 'projects') projSel = 'overview'; othering = noting = null; note(''); drawPanel() };
 $('panel-open').onclick = () => { $('panel').classList.add('open'); drawPanel(); $('pt-'+tab).focus() };
 $('panel-close').onclick = () => { $('panel').classList.remove('open'); $('panel-open').focus() };
 // Times so far and "updated" move on by themselves, unless the owner is typing in the panel.
 setInterval(() => { if(!document.hidden) drawPanel(true) }, 30000);
 drawPanel();
 
-// ---- The chat's width on a wide screen: drag the divider (owner's idea i16). Kept on this device only. ----
-{
-  const div = $('divider'), shell = div.parentElement, MIN = 320;
-  const max = () => Math.max(MIN, Math.floor(window.innerWidth * 0.7));
-  const set = w => { w = Math.round(Math.min(max(), Math.max(MIN, w))); shell.style.setProperty('--chat-width', w + 'px'); div.setAttribute('aria-valuenow', String(w)); return w };
-  const save = w => { try{ localStorage.setItem('chat-width', String(w)) }catch(e){} };
-  try{ const w = Number(localStorage.getItem('chat-width')); if(w) set(w) }catch(e){}
-  div.setAttribute('role', 'separator'); div.setAttribute('aria-orientation', 'vertical'); div.setAttribute('aria-valuemin', String(MIN));
-  div.onpointerdown = e => {
-    e.preventDefault(); div.setPointerCapture(e.pointerId); div.classList.add('dragging');
-    const move = ev => set(window.innerWidth - ev.clientX - 4);
-    const up = () => { div.removeEventListener('pointermove', move); div.removeEventListener('pointerup', up); div.removeEventListener('pointercancel', up); div.classList.remove('dragging');
-      save(parseInt(getComputedStyle(shell).getPropertyValue('--chat-width')) || 440) };
-    div.addEventListener('pointermove', move); div.addEventListener('pointerup', up); div.addEventListener('pointercancel', up);
-  };
-  div.onkeydown = e => { if(e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return; e.preventDefault();
-    const now = parseInt(getComputedStyle(shell).getPropertyValue('--chat-width')) || 440; save(set(now + (e.key === 'ArrowLeft' ? 40 : -40))) };
-  div.ondblclick = () => { shell.style.removeProperty('--chat-width'); try{ localStorage.removeItem('chat-width') }catch(e){} };
-  window.addEventListener('resize', () => { const now = parseInt(getComputedStyle(shell).getPropertyValue('--chat-width')); if(now > max()) set(max()) });
+// ---- The chat on a wide screen: its own tab, or a pop-over from any page (owner, 5 December) ----
+// The same chat moves between places, so its connection, history and anything typed stay as they are.
+const wide = window.matchMedia('(min-width:1000px)');
+const chatEl = document.querySelector('.shell > .app'), chatHome = chatEl.parentElement;
+let chatPlace = 'home', chatUnread = false;
+const MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+document.querySelectorAll('#kbd, .kbd2').forEach(k => { k.textContent = MAC ? '⌘K' : 'Ctrl K' });
+function placeChat(where){
+  if(!wide.matches) where = 'home';
+  const target = where === 'tab' ? $('pv-chat') : where === 'pop' ? $('chat-pop-host') : chatHome;
+  if(chatEl.parentElement !== target) target.appendChild(chatEl);
+  chatPlace = where; $('chat-pop').hidden = where !== 'pop';
+  if(where !== 'home'){ chatUnread = false; markChatDot(); $('main').scrollTop = $('main').scrollHeight; setTimeout(() => $('input').focus(), 0) }
 }
+function chatVisible(){ return !wide.matches || chatPlace !== 'home' }
+function markChatDot(){ $('chat-dot').className = chatUnread ? 'newdot' : ''; $('chat-pop-open').classList.toggle('primary', chatUnread) }
+function togglePop(){ if(chatPlace === 'tab') return; placeChat(chatPlace === 'pop' ? 'home' : 'pop'); if(chatPlace === 'home') $('chat-pop-open').focus() }
+$('chat-pop-open').onclick = togglePop;
+$('chat-pop-close').onclick = () => { placeChat('home'); $('chat-pop-open').focus() };
+document.addEventListener('keydown', e => {
+  if((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k' && wide.matches){ e.preventDefault(); togglePop() }
+  else if(e.key === 'Escape' && chatPlace === 'pop'){ e.preventDefault(); placeChat('home'); $('chat-pop-open').focus() }
+});
+wide.addEventListener('change', () => placeChat(wide.matches && tab === 'chat' ? 'tab' : 'home'));
+// On a wide screen the app opens on the chat; the pages are a tab away.
+if(wide.matches){ tab = 'chat'; placeChat('tab'); drawPanel() }
 
 // ---- Setup ----
 $('phrase').addEventListener('input', async () => { const p = norm($('phrase').value); $('fp').textContent = p ? await fingerprint(p) : 'none yet' });
