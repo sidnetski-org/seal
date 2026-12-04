@@ -144,6 +144,9 @@ textarea.field{min-height:110px;resize:vertical}
 .adot.quiet{border:2px solid var(--text-muted);box-sizing:border-box}
 @media (prefers-reduced-motion:reduce){.adot.working{animation:none}}
 .sect{font-size:var(--size-body);font-weight:600;margin:var(--gap-s) 0 0}
+.track{position:relative;height:10px;background:var(--surface-owner);border-radius:99px;overflow:visible}
+.track .fill{height:100%;background:var(--text);border-radius:99px} .track .fill.low{background:var(--danger)}
+.track .mark{position:absolute;top:-4px;bottom:-4px;width:2px;background:var(--danger)}
 .setting{display:flex;justify-content:space-between;align-items:flex-start;gap:var(--gap-l);flex-wrap:wrap;padding-top:var(--gap-m);border-top:1px solid var(--line)}
 .setting:first-of-type{border-top:0;padding-top:0}
 .times{display:flex;gap:var(--gap-s);flex-wrap:wrap;align-items:center}
@@ -211,6 +214,7 @@ kbd{font-family:var(--mono);font-size:var(--size-small);border:1px solid var(--l
     <div class="seg" role="tablist">
       <button id="pt-chat" role="tab" aria-controls="pv-chat" aria-selected="false" type="button">Chat<span id="chat-dot"></span></button>
       <button id="pt-projects" role="tab" aria-controls="pv-projects" aria-selected="true" type="button">Projects</button>
+      <button id="pt-usage" role="tab" aria-controls="pv-usage" aria-selected="false" type="button">Usage</button>
       <button id="pt-settings" role="tab" aria-controls="pv-settings" aria-selected="false" type="button">Settings</button>
       <button id="pt-ideas" role="tab" aria-controls="pv-ideas" aria-selected="false" type="button">Ideas</button>
     </div>
@@ -222,6 +226,7 @@ kbd{font-family:var(--mono);font-size:var(--size-small);border:1px solid var(--l
   <div id="pv-chat" class="chat-host" role="tabpanel" aria-labelledby="pt-chat" hidden></div>
   <div id="pv-projects" class="pv" role="tabpanel" aria-labelledby="pt-projects"></div>
   <div id="pv-ideas" class="pv" role="tabpanel" aria-labelledby="pt-ideas" hidden></div>
+  <div id="pv-usage" class="pv" role="tabpanel" aria-labelledby="pt-usage" hidden></div>
   <div id="pv-settings" class="pv" role="tabpanel" aria-labelledby="pt-settings" hidden></div>
 </div></aside>
 <div class="chat-pop" id="chat-pop" role="dialog" aria-label="Chat with Sid" hidden><div class="chat-pop-bar"><span class="small muted">Chat · <kbd class="kbd2">⌘K</kbd> or Esc to close</span><button class="link" id="chat-pop-close" type="button">Close</button></div><div id="chat-pop-host" style="flex:1;min-height:0;display:flex;flex-direction:column"></div></div>
@@ -293,7 +298,7 @@ kbd{font-family:var(--mono);font-size:var(--size-small);border:1px solid var(--l
     <p class="hint" id="sec-note"></p>
   </div>
   <div class="row"><button class="link" id="notif" type="button" hidden>Turn on notifications</button><button class="link" id="forget" type="button">Disconnect this device</button></div>
-  <p class="hint" id="app-version">App version 36, 5 December 2026: decisions and work inside each project.</p>
+  <p class="hint" id="app-version">App version 37, 5 December 2026: Usage tab; chat opens at the newest message.</p>
 </div></section>
 
 <script src="app.js"></script>

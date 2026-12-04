@@ -172,7 +172,7 @@ async function restore(){
   for(const r of all) if(r.ok){ const el=$('log').querySelector('[data-id="'+CSS.escape(r.id)+'"]'); if(el) markReceived(el) }
   const st = await kGet('state'); if(st && st.at) show({id:'state-'+st.at, from:'sid', at:st.at, value:'', status:st.status, doing:st.doing, since:st.since, step:st.step, light:st.light}, false, true);
   try{
-    for(const k of Object.keys(snaps)){ const v = await kGet('snap-'+k); if(v && !snaps[k] && Array.isArray(v.items)) snaps[k] = {at:Number(v.at)||0, updated:v.updated, ...clean(k, v.items, v), settings:k === 'settings' ? cleanSettings(v.settings) : null} }
+    for(const k of Object.keys(snaps)){ const v = await kGet('snap-'+k); if(v && !snaps[k] && Array.isArray(v.items)) snaps[k] = {at:Number(v.at)||0, updated:v.updated, ...clean(k, v.items, v), settings:k === 'settings' ? cleanSettings(v.settings) : null, usage:k === 'usage' ? cleanUsage(v.usage) : null} }
     const a = await kGet('answered'); if(a && typeof a === 'object') for(const id of Object.keys(a)) if(a[id] && typeof a[id].v === 'string' && !answered[id]) answered[id] = {v:a[id].v, choice:String(a[id].choice), note:str(a[id].note, 2000), at:Number(a[id].at) || 0, confirmed:a[id].confirmed === true};
     const pp = await kGet('partial'); if(pp && typeof pp === 'object') for(const key of Object.keys(pp)) if(!partial[key]) partial[key] = pp[key];
   }catch(e){}
@@ -212,7 +212,7 @@ $('stop').onclick = async () => {
 // ---- The panel: Decide, Work and Ideas (ai-laptop docs/owner-loop.md) ----
 // Sid sends each as a sealed snapshot that replaces the last one; nothing here is kept in the conversation. The
 // owner's answers and ideas go back as sealed owner messages. Everything is drawn as text, never as markup.
-const snaps = {cards:null, work:null, ideas:null, settings:null, projects:null}, partial = Object.create(null), answered = Object.create(null);
+const snaps = {cards:null, work:null, ideas:null, settings:null, projects:null, usage:null}, partial = Object.create(null), answered = Object.create(null);
 let tab = 'projects', again = Object.create(null), othering = null, noting = null, focusNext = false, sending = false, lastSig = '';
 // What the owner has typed in the panel survives a redraw (a new snapshot can arrive mid-sentence).
 const drafts = Object.create(null);
@@ -280,6 +280,13 @@ function cleanSettings(x){
   return {checkins:times(x.checkins), quiet:isObj(x.quiet) && HHMM.test(x.quiet.from) && HHMM.test(x.quiet.to) ? {from:x.quiet.from, to:x.quiet.to} : null,
     usage_stop:Number.isFinite(x.usage_stop) ? x.usage_stop : null, topup:str(x.topup, 40)};
 }
+function cleanUsage(x){
+  if(!isObj(x)) return null; const pct = v => Number.isFinite(v) ? Math.round(v * 10) / 10 : null, arr = v => Array.isArray(v) ? v : [];
+  return {account_pct:pct(x.account_pct), sid_pct:pct(x.sid_pct), helpers_pct:pct(x.helpers_pct), owner_pct:pct(x.owner_pct), five_hour_pct:pct(x.five_hour_pct), stop_pct:pct(x.stop_pct), reset:str(x.reset, 40),
+    by_project:arr(x.by_project).filter(p => isObj(p) && typeof p.name === 'string' && Number.isFinite(p.pct)).slice(0, 20).map(p => ({name:p.name.slice(0, 60), pct:pct(p.pct)})),
+    weeks:arr(x.weeks).filter(w => isObj(w) && Number.isFinite(w.account_pct)).slice(-12).map(w => ({ending:str(w.ending, 40), account_pct:pct(w.account_pct)})),
+    money:arr(x.money).filter(m => isObj(m) && typeof m.label === 'string' && typeof m.value === 'string').slice(0, 12).map(m => ({label:m.label.slice(0, 80), value:m.value.slice(0, 120)}))};
+}
 function takeSnapshot(m){
   const k = m.snapshot; if(!(k in snaps) || typeof m.snap !== 'string') return;
   const at = Date.parse(m.at) || 0; if((snaps[k] && at < snaps[k].at) || at > Date.now() + 300000) return;   // never older than what is shown, never from the future
@@ -287,7 +294,7 @@ function takeSnapshot(m){
   if(!Number.isInteger(parts) || parts < 1 || parts > 20 || !Number.isInteger(part) || part < 1 || part > parts) return;
   const key = k + '|' + m.snap.slice(0, 64); let p = partial[key];
   if(!p || p.parts !== parts) p = partial[key] = {k, parts, at, got:{}};
-  p.got[part] = {items:Array.isArray(m.items) ? m.items : Array.isArray(m.rows) ? m.rows : [], updated:m.updated, next:m.next, done:m.done, settings:m.settings,
+  p.got[part] = {items:Array.isArray(m.items) ? m.items : Array.isArray(m.rows) ? m.rows : [], updated:m.updated, next:m.next, done:m.done, settings:m.settings, usage:m.usage,
     concerns:Array.isArray(m.concerns) ? m.concerns : [], disclosures:Array.isArray(m.disclosures) ? m.disclosures : [], disclosures_total:m.disclosures_total};
   let whole = true; for(let i = 1; i <= parts; i++) if(!p.got[i]) whole = false;
   if(!whole){ const keys = Object.keys(partial).filter(x => partial[x].k === k).sort((a, b) => partial[a].at - partial[b].at); while(keys.length > 3) delete partial[keys.shift()]; kPut('partial', partial); return }   // keep the old one until every part is here
@@ -295,7 +302,7 @@ function takeSnapshot(m){
   if(k === 'projects'){ p.got[1].concerns_all = []; p.got[1].disclosures_all = []; for(let i = 1; i <= parts; i++){ p.got[1].concerns_all.push(...p.got[i].concerns); p.got[1].disclosures_all.push(...p.got[i].disclosures) } }
   let c; try{ c = clean(k, items, p.got[1]) }catch(e){ delete partial[key]; return }
   if(k === 'ideas'){ localOrder = null; for(const id of Object.keys(ideaState)) delete ideaState[id] }
-  snaps[k] = {at, updated:str(p.got[1].updated, 40) || m.at, ...c, settings:k === 'settings' ? cleanSettings(p.got[1].settings) : null};
+  snaps[k] = {at, updated:str(p.got[1].updated, 40) || m.at, ...c, settings:k === 'settings' ? cleanSettings(p.got[1].settings) : null, usage:k === 'usage' ? cleanUsage(p.got[1].usage) : null};
   for(const x of Object.keys(partial)) if(partial[x].k === k && partial[x].at <= at) delete partial[x];
   kPut('partial', partial); kPut('snap-'+k, snaps[k]);
   if(k === 'cards'){ const live = new Set(c.items.map(x => x.id + '|' + x.v)); for(const id of Object.keys(answered)) if(!live.has(id + '|' + answered[id].v)) delete answered[id]; kPut('answered', answered) }
@@ -456,6 +463,44 @@ function drawIdeas(root){
     box.append(card);
   });
 }
+// ---- Usage: what is being used, where, and the limits (owner, 5 December) ----
+function bar(pct, stop){ const t = el('div', 'track'), f = el('div', 'fill' + (stop && pct >= stop - 5 ? ' low' : '')); f.style.width = Math.max(0, Math.min(100, pct)) + '%'; t.append(f);
+  if(stop){ const m = el('div', 'mark'); m.style.left = Math.min(100, stop) + '%'; m.title = 'Sid stops at ' + stop + '%'; t.append(m) } return t }
+function drawUsage(root){
+  const st = snaps.settings && snaps.settings.settings, u = snaps.usage && snaps.usage.usage;
+  const known = (v, f) => v === null || v === undefined || v === '' ? 'not known' : f(v);
+  const top = el('div', 'pcard'); top.append(el('h3', '', 'Claude usage this week'));
+  if(!u) top.append(el('p', 'muted', 'Sid has not sent its usage figures yet.'));
+  else {
+    const stop = u.stop_pct !== null ? u.stop_pct : st && st.usage_stop;
+    top.append(el('p', '', known(u.account_pct, v => v + '% of the account') + (stop ? ' · Sid stops at ' + stop + '%' : '') + (Date.parse(u.reset) ? ' · resets ' + new Date(Date.parse(u.reset)).toLocaleString('en-NZ', {weekday:'short', hour:'numeric', minute:'2-digit'}) : '')));
+    if(u.account_pct !== null) top.append(bar(u.account_pct, stop));
+    const parts = [u.sid_pct !== null && 'Sid ' + u.sid_pct + '%', u.helpers_pct !== null && 'helpers ' + u.helpers_pct + '%', u.owner_pct !== null && 'your own chats ' + u.owner_pct + '%', u.five_hour_pct !== null && 'last five hours ' + u.five_hour_pct + '%'].filter(Boolean);
+    if(parts.length) top.append(el('p', 'small muted', parts.join(' · ')));
+    if(u.by_project.length){ const ul = el('ul', 'plain'); u.by_project.forEach(x => { const li = el('li', 'prow spread'); li.append(el('span', '', x.name), el('span', 'muted', x.pct + '%')); ul.append(li) }); top.append(el('p', 'small muted', 'By project'), ul) }
+    if(u.weeks.length){ const ul = el('ul', 'plain'); u.weeks.slice(-6).reverse().forEach(w => { const li = el('li', 'prow spread'); li.append(el('span', '', 'Week to ' + (Date.parse(w.ending) ? new Date(Date.parse(w.ending)).toLocaleDateString('en-NZ', {day:'numeric', month:'short'}) : w.ending)), el('span', 'muted', w.account_pct + '%')); ul.append(li) }); top.append(el('p', 'small muted', 'Earlier weeks'), ul) }
+  }
+  root.append(top);
+  if(u && u.money.length){ const m = el('div', 'pcard'); m.append(el('h3', '', 'Money')); u.money.forEach(x => { const d = el('div', 'setting'); d.append(el('span', '', x.label), el('span', 'muted', x.value)); m.append(d) }); root.append(m) }
+  const pendingSet = settingAsk; const ask = (setting, label, from, to, unit) => { settingAsk = {setting, label, from, to, unit}; lastSig = ''; drawPanel() };
+  const r = el('div', 'pcard'); r.append(el('h3', '', 'Limits'), el('p', 'small muted', 'These are standing rules about money and usage, so each change asks you to confirm it here first.'));
+  const us = el('input', 'field'); us.type = 'number'; us.min = '50'; us.max = '98'; us.step = '1'; us.value = drafts['usage'] || (st && st.usage_stop !== null ? String(st.usage_stop) : ''); us.setAttribute('aria-label', 'Usage stop, per cent'); us.style.width = '6em'; us.oninput = () => { drafts['usage'] = us.value };
+  const ur = el('div', 'setting'); ur.append(el('span', '', 'Claude usage Sid may use each week: ' + known(st && st.usage_stop, v => 'up to ' + v + '% of the account')));
+  const ub = el('div', 'times'); ub.append(us, el('span', '', '%'), btn('Change', 'sm', () => { const v = Number(us.value); if(!Number.isInteger(v) || v < 50 || v > 98){ note('Choose a whole number from 50 to 98. The last 2% is always yours.', true); return }
+    ask('usage_stop', 'Claude usage Sid may use each week', st && st.usage_stop, v, '%') })); ur.append(ub); r.append(ur);
+  const tu = el('input', 'field'); tu.type = 'text'; tu.maxLength = 40; tu.placeholder = 'For example NZ$40 a week'; tu.value = drafts['topup'] || ''; tu.setAttribute('aria-label', 'Weekly top-up'); tu.oninput = () => { drafts['topup'] = tu.value };
+  const tr = el('div', 'setting'); tr.append(el('span', '', 'Weekly top-up Sid plans around: ' + known(st && st.topup, v => v)));
+  const tb = el('div', 'times'); tb.append(tu, btn('Change', 'sm', () => { const v = tu.value.trim(); if(!v){ tu.focus(); return } ask('topup', 'Weekly top-up Sid plans around', st && st.topup, v, '') })); tr.append(tb); r.append(tr);
+  if(pendingSet){
+    const c = el('div', 'rec'), row = el('div', 'prow'), show = v => v === null || v === undefined || v === '' ? 'not known' : v + pendingSet.unit;
+    c.append(el('p', '', 'Change "' + pendingSet.label + '" from ' + show(pendingSet.from) + ' to ' + show(pendingSet.to) + '?'));
+    row.append(btn('Confirm', 'primary sm', async () => { const x = settingAsk; settingAsk = null;
+      if(await act({control:'set', setting:x.setting, new_value:x.to}, 'Changed. It shows here within a few seconds.')){ delete drafts[x.setting === 'usage_stop' ? 'usage' : 'topup'] } lastSig = ''; drawPanel() }),
+      btn('Cancel', 'sm', () => { settingAsk = null; lastSig = ''; drawPanel() }));
+    c.append(row); r.append(c);
+  }
+  root.append(r);
+}
 // ---- Projects: an overview, and a page for each project (owner's idea i17) ----
 let projSel = 'overview';
 function link(label, url){ const a = el('a', '', label); a.href = url; a.target = '_blank'; a.rel = 'noopener noreferrer'; return a }
@@ -542,7 +587,6 @@ function drawSettings(root){
   card.append(box, row); root.append(card);
   // Quiet hours change at once. The usage stop and the top-up are standing rules about resources, so a change is a
   // proposal: Sid raises it as a decision card, and only a confirmed card changes it.
-  const pendingSet = settingAsk; const ask = (setting, label, from, to, unit) => { settingAsk = {setting, label, from, to, unit}; lastSig = ''; drawPanel() };
   const known = (v, f) => v === null || v === undefined || v === '' ? 'not known' : f(v);
   const q = el('div', 'pcard'); q.append(el('h3', '', 'Quiet hours'), el('p', 'small muted', 'Only an emergency notifies you between these hours. Whole hours.'));
   q.append(el('p', '', 'Now: ' + known(st && st.quiet, v => clock(v.from) + ' to ' + clock(v.to))));
@@ -553,23 +597,6 @@ function drawSettings(root){
   const qb = el('div', 'prow'); qb.append(btn('Save', 'primary sm', async () => { if(qf.value === qt.value){ note('From and to must differ.', true); return }
     if(await act({control:'quiet', start:qf.value, end:qt.value}, 'Sent. The new quiet hours show here within a few seconds.')){ delete drafts['quiet-from']; delete drafts['quiet-to'] } }));
   q.append(qr, qb); root.append(q);
-  const r = el('div', 'pcard'); r.append(el('h3', '', 'Resources'), el('p', 'small muted', 'These are standing rules about money and usage, so each change asks you to confirm it here first.'));
-  const us = el('input', 'field'); us.type = 'number'; us.min = '50'; us.max = '98'; us.step = '1'; us.value = drafts['usage'] || (st && st.usage_stop !== null ? String(st.usage_stop) : ''); us.setAttribute('aria-label', 'Usage stop, per cent'); us.style.width = '6em'; us.oninput = () => { drafts['usage'] = us.value };
-  const ur = el('div', 'setting'); ur.append(el('span', '', 'Claude usage Sid may use each week: ' + known(st && st.usage_stop, v => 'up to ' + v + '% of the account')));
-  const ub = el('div', 'times'); ub.append(us, el('span', '', '%'), btn('Change', 'sm', () => { const v = Number(us.value); if(!Number.isInteger(v) || v < 50 || v > 98){ note('Choose a whole number from 50 to 98. The last 2% is always yours.', true); return }
-    ask('usage_stop', 'Claude usage Sid may use each week', st && st.usage_stop, v, '%') })); ur.append(ub); r.append(ur);
-  const tu = el('input', 'field'); tu.type = 'text'; tu.maxLength = 40; tu.placeholder = 'For example NZ$40 a week'; tu.value = drafts['topup'] || ''; tu.setAttribute('aria-label', 'Weekly top-up'); tu.oninput = () => { drafts['topup'] = tu.value };
-  const tr = el('div', 'setting'); tr.append(el('span', '', 'Weekly top-up Sid plans around: ' + known(st && st.topup, v => v)));
-  const tb = el('div', 'times'); tb.append(tu, btn('Change', 'sm', () => { const v = tu.value.trim(); if(!v){ tu.focus(); return } ask('topup', 'Weekly top-up Sid plans around', st && st.topup, v, '') })); tr.append(tb); r.append(tr);
-  if(pendingSet){
-    const c = el('div', 'rec'), row = el('div', 'prow'), show = v => v === null || v === undefined || v === '' ? 'not known' : v + pendingSet.unit;
-    c.append(el('p', '', 'Change "' + pendingSet.label + '" from ' + show(pendingSet.from) + ' to ' + show(pendingSet.to) + '?'));
-    row.append(btn('Confirm', 'primary sm', async () => { const x = settingAsk; settingAsk = null;
-      if(await act({control:'set', setting:x.setting, new_value:x.to}, 'Changed. It shows here within a few seconds.')){ delete drafts[x.setting === 'usage_stop' ? 'usage' : 'topup'] } lastSig = ''; drawPanel() }),
-      btn('Cancel', 'sm', () => { settingAsk = null; lastSig = ''; drawPanel() }));
-    c.append(row); r.append(c);
-  }
-  root.append(r);
   const appRow = snaps.projects && snaps.projects.items.find(x => x.id === 'app');
   if(appRow){ const a = el('div', 'pcard'); a.append(el('h3', '', 'This app')); if(appRow.page.about) a.append(el('p', '', appRow.page.about)); a.append(el('p', 'muted', appRow.status));
     if(appRow.page.done_today.length){ a.append(el('p', 'small muted', 'Done today')); a.append(doneLines(appRow.page.done_today)) }
@@ -593,7 +620,7 @@ async function askMissing(){
 function projectTabs(){
   const bar = $('pt-projects').parentElement, rows = snaps.projects ? snaps.projects.items : [];
   bar.querySelectorAll('.ptab').forEach(b => b.remove());
-  let before = $('pt-settings');
+  let before = $('pt-usage');
   for(const r of rows.filter(x => x.id !== 'app')){
     const b = el('button', 'ptab'); b.append(dot(r), r.name); b.type = 'button'; b.setAttribute('role', 'tab'); b.setAttribute('aria-controls', 'pv-projects');
     b.setAttribute('aria-selected', String(tab === 'projects' && projSel === r.id));
@@ -607,21 +634,21 @@ function drawPanel(tick){
   try{
     projectTabs();
     const waiting = openCards().length, running = snaps.work ? snaps.work.items.length : 0;
-    $('panel-open').textContent = 'Projects' + (waiting ? ' · ' + waiting + ' waiting on you' : '') + (running ? ' · ' + running + ' running' : '') + ' · Settings · Ideas';
-    for(const t of ['chat','projects','ideas','settings']){ $('pt-'+t).setAttribute('aria-selected', String(t === tab && !(t === 'projects' && projSel !== 'overview'))); $('pv-'+t).hidden = t !== tab }
-    $('panel').classList.toggle('on-chat', tab === 'chat');
+    $('panel-open').textContent = 'Projects' + (waiting ? ' · ' + waiting + ' waiting on you' : '') + (running ? ' · ' + running + ' running' : '') + ' · Usage · Settings · Ideas';
+    for(const t of ['chat','projects','usage','ideas','settings']){ $('pt-'+t).setAttribute('aria-selected', String(t === tab && !(t === 'projects' && projSel !== 'overview'))); $('pv-'+t).hidden = t !== tab }
+    $('panel').classList.toggle('on-chat', tab === 'chat'); if(tab === 'chat' && !$('pv-chat').hidden && chatPlace === 'tab' && !drawPanel.wasChat) toBottom(); drawPanel.wasChat = tab === 'chat';
     if(tab === 'chat'){ $('panel-sub').textContent = ''; return }
-    const src = tab === 'projects' ? snaps.projects : tab === 'ideas' ? snaps.ideas : snaps.settings, when = src && (Date.parse(src.updated) || src.at);
+    const src = tab === 'projects' ? snaps.projects : tab === 'usage' ? snaps.usage : tab === 'ideas' ? snaps.ideas : snaps.settings, when = src && (Date.parse(src.updated) || src.at);
     $('panel-sub').textContent = when ? 'Updated ' + ago(when) : '';
     // Rebuilt only when what it shows has changed, so buttons never move for no reason. The Work tab has no
     // answers to give, so its times may tick.
-    const sig = JSON.stringify([tab, src, tab === 'projects' ? [projSel, snaps.cards, snaps.work, answered, again, othering, tick && !openCards().length ? Math.floor(Date.now() / 30000) : 0] : tab === 'ideas' ? [noting, ideaAsk, localOrder, ideaState] : tab === 'settings' ? [snaps.projects, settingAsk, notifOn, typeof Notification === 'undefined' ? '' : Notification.permission, drafts['checkins']] : tick ? Math.floor(Date.now() / 30000) : 0]);
+    const sig = JSON.stringify([tab, src, tab === 'projects' ? [projSel, snaps.cards, snaps.work, answered, again, othering, tick && !openCards().length ? Math.floor(Date.now() / 30000) : 0] : tab === 'ideas' ? [noting, ideaAsk, localOrder, ideaState] : tab === 'usage' ? [snaps.settings, settingAsk] : tab === 'settings' ? [snaps.projects, notifOn, typeof Notification === 'undefined' ? '' : Notification.permission, drafts['checkins']] : tick ? Math.floor(Date.now() / 30000) : 0]);
     if(sig === lastSig) return; lastSig = sig;
     const root = $('pv-'+tab); root.textContent = '';
-    if(tab === 'ideas') drawIdeas(root); else if(tab === 'projects') drawProjects(root); else drawSettings(root);
+    if(tab === 'usage') drawUsage(root); else if(tab === 'ideas') drawIdeas(root); else if(tab === 'projects') drawProjects(root); else drawSettings(root);
   }catch(e){ lastSig = ''; try{ $('pv-'+tab).textContent = 'This view could not be drawn. The chat still works; tell Sid.' }catch(x){} }
 }
-for(const t of ['chat','projects','ideas','settings']) $('pt-'+t).onclick = () => { if(chatPlace === 'pop') placeChat('home'); tab = t; placeChat(t === 'chat' ? 'tab' : 'home'); if(t === 'projects') projSel = 'overview'; othering = noting = null; note(''); drawPanel() };
+for(const t of ['chat','projects','usage','ideas','settings']) $('pt-'+t).onclick = () => { if(chatPlace === 'pop') placeChat('home'); tab = t; placeChat(t === 'chat' ? 'tab' : 'home'); if(t === 'projects') projSel = 'overview'; othering = noting = null; note(''); drawPanel() };
 $('panel-open').onclick = () => { $('panel').classList.add('open'); drawPanel(); $('pt-'+tab).focus() };
 $('panel-close').onclick = () => { $('panel').classList.remove('open'); $('panel-open').focus() };
 // Times so far and "updated" move on by themselves, unless the owner is typing in the panel.
@@ -635,12 +662,14 @@ const chatEl = document.querySelector('.shell > .app'), chatHome = chatEl.parent
 let chatPlace = 'home', chatUnread = false;
 const MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 document.querySelectorAll('#kbd, .kbd2').forEach(k => { k.textContent = MAC ? '⌘K' : 'Ctrl K' });
+// The chat opens at the newest message: scrolled once it is on screen and laid out, not while still hidden.
+function toBottom(){ requestAnimationFrame(() => requestAnimationFrame(() => { $('main').scrollTop = $('main').scrollHeight })) }
 function placeChat(where){
   if(!wide.matches) where = 'home';
   const target = where === 'tab' ? $('pv-chat') : where === 'pop' ? $('chat-pop-host') : chatHome;
   if(chatEl.parentElement !== target) target.appendChild(chatEl);
   chatPlace = where; $('chat-pop').hidden = where !== 'pop';
-  if(where !== 'home'){ chatUnread = false; markChatDot(); $('main').scrollTop = $('main').scrollHeight; setTimeout(() => $('input').focus(), 0) }
+  if(where !== 'home'){ chatUnread = false; markChatDot(); toBottom(); setTimeout(() => $('input').focus(), 0) }
 }
 function chatVisible(){ return !wide.matches || chatPlace !== 'home' }
 function markChatDot(){ $('chat-dot').className = chatUnread ? 'newdot' : ''; $('chat-pop-open').classList.toggle('primary', chatUnread) }
