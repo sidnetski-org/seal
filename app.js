@@ -620,7 +620,7 @@ async function askMissing(){
 function projectTabs(){
   const bar = $('pt-projects').parentElement, rows = snaps.projects ? snaps.projects.items : [];
   bar.querySelectorAll('.ptab').forEach(b => b.remove());
-  let before = $('pt-usage');
+  let before = $('pt-projects');   // the project tabs come first, then the Projects overview (owner, 5 Dec)
   for(const r of rows.filter(x => x.id !== 'app')){
     const b = el('button', 'ptab'); b.append(dot(r), r.name); b.type = 'button'; b.setAttribute('role', 'tab'); b.setAttribute('aria-controls', 'pv-projects');
     b.setAttribute('aria-selected', String(tab === 'projects' && projSel === r.id));
