@@ -523,6 +523,27 @@ $('panel-close').onclick = () => { $('panel').classList.remove('open'); $('panel
 setInterval(() => { if(!document.hidden) drawPanel(true) }, 30000);
 drawPanel();
 
+// ---- The chat's width on a wide screen: drag the divider (owner's idea i16). Kept on this device only. ----
+{
+  const div = $('divider'), shell = div.parentElement, MIN = 320;
+  const max = () => Math.max(MIN, Math.floor(window.innerWidth * 0.7));
+  const set = w => { w = Math.round(Math.min(max(), Math.max(MIN, w))); shell.style.setProperty('--chat-width', w + 'px'); div.setAttribute('aria-valuenow', String(w)); return w };
+  const save = w => { try{ localStorage.setItem('chat-width', String(w)) }catch(e){} };
+  try{ const w = Number(localStorage.getItem('chat-width')); if(w) set(w) }catch(e){}
+  div.setAttribute('role', 'separator'); div.setAttribute('aria-orientation', 'vertical'); div.setAttribute('aria-valuemin', String(MIN));
+  div.onpointerdown = e => {
+    e.preventDefault(); div.setPointerCapture(e.pointerId); div.classList.add('dragging');
+    const move = ev => set(window.innerWidth - ev.clientX - 4);
+    const up = () => { div.removeEventListener('pointermove', move); div.removeEventListener('pointerup', up); div.removeEventListener('pointercancel', up); div.classList.remove('dragging');
+      save(parseInt(getComputedStyle(shell).getPropertyValue('--chat-width')) || 440) };
+    div.addEventListener('pointermove', move); div.addEventListener('pointerup', up); div.addEventListener('pointercancel', up);
+  };
+  div.onkeydown = e => { if(e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return; e.preventDefault();
+    const now = parseInt(getComputedStyle(shell).getPropertyValue('--chat-width')) || 440; save(set(now + (e.key === 'ArrowLeft' ? 40 : -40))) };
+  div.ondblclick = () => { shell.style.removeProperty('--chat-width'); try{ localStorage.removeItem('chat-width') }catch(e){} };
+  window.addEventListener('resize', () => { const now = parseInt(getComputedStyle(shell).getPropertyValue('--chat-width')); if(now > max()) set(max()) });
+}
+
 // ---- Setup ----
 $('phrase').addEventListener('input', async () => { const p = norm($('phrase').value); $('fp').textContent = p ? await fingerprint(p) : 'none yet' });
 $('setup-f').addEventListener('submit', async e => {

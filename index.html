@@ -124,6 +124,7 @@ textarea.field{min-height:110px;resize:vertical}
 .panel{background:var(--surface);overflow-y:auto;overscroll-behavior:contain;padding:env(safe-area-inset-top) var(--gap-l) var(--gap-xl)}
 .panel-in{max-width:860px;margin:0 auto;display:flex;flex-direction:column;gap:var(--gap-l);padding-top:var(--gap-m)}
 .pv{display:flex;flex-direction:column;gap:var(--gap-l)}
+.divider{display:none}
 .tick{color:var(--text)} .bad{color:var(--danger)}
 .plain li{padding:var(--gap-xs) 0}
 .grip{border:0;background:none;cursor:grab;touch-action:none;color:var(--text-muted);font-size:var(--size-title);line-height:1;padding:var(--gap-xs);min-width:var(--tap);min-height:var(--tap);border-radius:var(--radius-s)}
@@ -175,8 +176,9 @@ textarea.field{min-height:110px;resize:vertical}
   .opts td[data-h]::before{content:attr(data-h) ": ";color:var(--text-muted)}
 }
 @media (min-width:1000px){
-  .shell{display:grid;grid-template-columns:minmax(0,1fr) 440px}
-  .shell .app{border-left:1px solid var(--line)}
+  .shell{display:grid;grid-template-columns:minmax(0,1fr) 8px var(--chat-width,440px)}
+  .divider{display:block;cursor:col-resize;touch-action:none;background:var(--line);border:0;padding:0;width:8px;height:100dvh;background-clip:content-box;padding-inline:3px}
+  .divider:hover,.divider:focus-visible,.divider.dragging{background-color:var(--text-muted)}
   .panel{height:100dvh} #panel-close,.panel-open{display:none}
 }
 </style>
@@ -200,6 +202,7 @@ textarea.field{min-height:110px;resize:vertical}
   <div id="pv-ideas" class="pv" role="tabpanel" aria-labelledby="pt-ideas" hidden></div>
   <div id="pv-settings" class="pv" role="tabpanel" aria-labelledby="pt-settings" hidden></div>
 </div></aside>
+<button class="divider" id="divider" type="button" aria-label="Chat width: drag, or press the left and right arrow keys"></button>
 <div class="app">
   <header><div class="col bar">
     <div class="who"><h1>Sid</h1></div>
@@ -268,7 +271,7 @@ textarea.field{min-height:110px;resize:vertical}
     <p class="hint" id="sec-note"></p>
   </div>
   <div class="row"><button class="link" id="notif" type="button" hidden>Turn on notifications</button><button class="link" id="forget" type="button">Disconnect this device</button></div>
-  <p class="hint" id="app-version">App version 31, 5 December 2026: ideas: drag, implement, delete.</p>
+  <p class="hint" id="app-version">App version 32, 5 December 2026: drag to resize the chat.</p>
 </div></section>
 
 <script src="app.js"></script>
