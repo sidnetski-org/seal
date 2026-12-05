@@ -745,8 +745,7 @@ function projectTabs(){
 function drawPanel(tick){
   try{
     projectTabs();
-    const waiting = openCards().length, running = snaps.work ? snaps.work.items.length : 0;
-    $('panel-open').textContent = 'Projects' + (waiting ? ' · ' + waiting + ' waiting on you' : '') + (running ? ' · ' + running + ' running' : '') + ' · Usage · Settings · Ideas';
+    $('panel-open').textContent = 'Usage · Settings · Ideas';
     for(const t of ['chat','projects','usage','ideas','settings']){ $('pt-'+t).setAttribute('aria-selected', String(t === tab && !(t === 'projects' && projSel !== 'overview'))); $('pv-'+t).hidden = t !== tab }
     const pr = snaps.projects && snaps.projects.items.find(x => x.id === projSel);
     $('page-title').textContent = tab === 'chat' ? 'Chat' : tab === 'projects' ? (pr && projSel !== 'overview' ? pr.title : 'Projects') : tab.charAt(0).toUpperCase() + tab.slice(1);
@@ -801,7 +800,7 @@ wide.addEventListener('change', () => placeChat(wide.matches && tab === 'chat' ?
 if(wide.matches){ tab = 'chat'; placeChat('tab'); drawPanel() }
 
 // ---- Updating itself (owner, 5 December): the app checks for a new version and reloads when nothing would be lost ----
-const APP_V = 51;
+const APP_V = 52;
 function idleForReload(){
   return !$('input').value.trim() && !pending.length && !uploading && !othering && !noting && !settingAsk && !ideaAsk && !sending
     && !Object.values(drafts).some(v => v && String(v).trim()) && !document.querySelector('.panel textarea:focus, .panel input:focus');
