@@ -151,7 +151,8 @@ textarea.field{min-height:110px;resize:vertical}
 .side-head{font-size:var(--size-small);color:var(--text-muted);margin:var(--gap-m) var(--gap-m) var(--gap-xs)}
 .ptabs{flex:1 1 auto;min-height:0;overflow-y:auto;scrollbar-width:none;display:flex;flex-direction:column}
 .ptabs::-webkit-scrollbar{display:none}
-.side-foot{border-top:1px solid var(--line);padding-top:var(--gap-s);margin-top:var(--gap-s)}
+.side-foot{flex:0 0 auto;display:flex;flex-direction:column;border-top:1px solid var(--line);padding-top:var(--gap-s);margin-top:var(--gap-s)}
+.side-list{overflow:hidden}
 .side .adot{margin-right:0}
 /* Collapsed: the dots and a letter for each standing page; the names show on hover. */
 .side.collapsed{--side-w:64px}
@@ -162,8 +163,9 @@ textarea.field{min-height:110px;resize:vertical}
 .side.collapsed #chat-dot{position:absolute;margin:-14px 0 0 18px}
 .page-title{font-size:var(--size-title);font-weight:600;margin:0;flex:1}
 .side-scrim{position:fixed;inset:0;background:rgba(0,0,0,.3);z-index:4}
-.side-stop{align-self:flex-start;margin:0 var(--gap-s) var(--gap-s) calc(var(--gap-s) + var(--gap-m) - var(--gap-m));min-height:36px;padding:0 var(--gap-m);width:auto}
-.side.collapsed .side-stop{width:44px;height:44px;margin:0 auto var(--gap-s);padding:0;font-size:0}
+.side-list .side-stop{align-self:flex-start;margin:var(--gap-s) 0 0;min-height:36px;padding:0 var(--gap-m);width:auto;color:var(--danger-text);background:var(--danger);font-weight:600;font-size:var(--size-small);justify-content:center}
+.side-list .side-stop:hover{background:var(--danger);filter:brightness(1.08)}
+.side.collapsed .side-list .side-stop{width:44px;height:44px;margin:var(--gap-s) auto 0;padding:0;font-size:0;align-self:center}
 .side.collapsed .side-stop::before{content:"";display:block;width:12px;height:12px;margin:auto;background:#fff;border-radius:2px}
 /* On a wide screen the chat has no bar of its own: Stop and Secrets are in the sidebar (owner, 5 Dec). */
 @media (min-width:1000px){ .chat-host .app > header{display:none} }
@@ -264,7 +266,6 @@ kbd{font-family:var(--mono);font-size:var(--size-small);border:1px solid var(--l
 <aside class="panel" id="panel" aria-label="Sid">
 <nav class="side" id="side" aria-label="Pages">
   <div class="side-top"><span class="side-name">Sid</span><button class="side-toggle" id="side-toggle" type="button" aria-label="Collapse the sidebar" title="Collapse the sidebar">«</button></div>
-  <button class="stop side-stop" id="side-stop" type="button" title="Stop Sid at once"><span class="lbl">Stop Sid</span></button>
   <div class="side-list" role="tablist" aria-orientation="vertical">
     <button id="pt-chat" role="tab" aria-controls="pv-chat" aria-selected="false" type="button" data-short="C"><span class="lbl">Chat</span><span id="chat-dot"></span></button>
     <div class="ptabs" id="ptabs"></div>
@@ -274,6 +275,7 @@ kbd{font-family:var(--mono);font-size:var(--size-small);border:1px solid var(--l
       <button id="side-secrets" type="button" data-short="K" title="Seal or open a secret"><span class="lbl">Secrets</span></button>
       <button id="pt-settings" role="tab" aria-controls="pv-settings" aria-selected="false" type="button" data-short="S"><span class="lbl">Settings</span></button>
       <button id="pt-ideas" role="tab" aria-controls="pv-ideas" aria-selected="false" type="button" data-short="I"><span class="lbl">Ideas</span></button>
+      <button class="stop side-stop" id="side-stop" type="button" title="Stop Sid at once"><span class="lbl">Stop Sid</span></button>
     </div>
   </div>
 </nav>
@@ -363,7 +365,7 @@ kbd{font-family:var(--mono);font-size:var(--size-small);border:1px solid var(--l
     <p class="hint" id="sec-note"></p>
   </div>
   <div class="row"><button class="link" id="notif" type="button" hidden>Turn on notifications</button><button class="link" id="forget" type="button">Disconnect this device</button></div>
-  <p class="hint" id="app-version">App version 48, 5 December 2026: sidebar order.</p>
+  <p class="hint" id="app-version">App version 49, 5 December 2026: Stop under Ideas.</p>
 </div></section>
 
 <script src="app.js"></script>
