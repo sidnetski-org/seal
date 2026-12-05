@@ -598,8 +598,8 @@ function drawUsage(root){
   const r = el('div', 'pcard'); r.append(el('h3', '', 'Limits'), el('p', 'small muted', 'These are standing rules about money and usage, so each change asks you to confirm it here first.'));
   const us = el('input', 'field'); us.type = 'number'; us.min = '50'; us.max = '98'; us.step = '1'; us.value = drafts['usage'] || (st && st.usage_stop !== null ? String(st.usage_stop) : ''); us.setAttribute('aria-label', 'Usage stop, per cent'); us.style.width = '6em'; us.oninput = () => { drafts['usage'] = us.value };
   const ur = el('div', 'setting'); ur.append(el('span', '', 'Claude usage Sid may use each week: ' + known(st && st.usage_stop, v => 'up to ' + v + '% of the account')));
-  const ub = el('div', 'times'); ub.append(us, el('span', '', '%'), btn('Change', 'sm', () => { const v = Number(us.value); if(!Number.isInteger(v) || v < 50 || v > 98){ note('Choose a whole number from 50 to 98. The last 2% is always yours.', true); return }
-    ask('usage_stop', 'Claude usage Sid may use each week', st && st.usage_stop, v, '%') })); ur.append(ub); r.append(ur);
+  const uerr = el('p', 'err'); uerr.setAttribute('role', 'alert'); const ub = el('div', 'times'); ub.append(us, el('span', '', '%'), btn('Change', 'sm', () => { const v = Number(us.value); uerr.textContent = ''; if(!Number.isInteger(v) || v < 50 || v > 98){ uerr.textContent = 'Not changed: choose a whole number from 50 to 98.'; note('Choose a whole number from 50 to 98. The last 2% is always yours.', true); return }
+    ask('usage_stop', 'Claude usage Sid may use each week', st && st.usage_stop, v, '%') })); ur.append(ub, uerr); r.append(ur);
   const tu = el('input', 'field'); tu.type = 'text'; tu.maxLength = 40; tu.placeholder = 'For example NZ$40 a week'; tu.value = drafts['topup'] || ''; tu.setAttribute('aria-label', 'Weekly top-up'); tu.oninput = () => { drafts['topup'] = tu.value };
   const tr = el('div', 'setting'); tr.append(el('span', '', 'Weekly top-up Sid plans around: ' + known(st && st.topup, v => v)));
   const tb = el('div', 'times'); tb.append(tu, btn('Change', 'sm', () => { const v = tu.value.trim(); if(!v){ tu.focus(); return } ask('topup', 'Weekly top-up Sid plans around', st && st.topup, v, '') })); tr.append(tb); r.append(tr);
@@ -749,6 +749,10 @@ function projectTabs(){
   }
   box.scrollTop = keep;
   const sel = box.querySelector('[aria-selected=true]'); if(sel) sel.scrollIntoView({block:'nearest'});
+  // With no projects (the owner moved them to Claude Projects, 5 Dec), the tab stays only while decisions or work need a home.
+  const hasRows = rows.some(x => x.id !== 'app'), other = openCards().length || (snaps.work && snaps.work.items.length);
+  $('pt-projects').hidden = !hasRows && !other; $('pt-projects').querySelector('.lbl').textContent = hasRows ? 'Projects' : 'Decisions and work';
+  if($('pt-projects').hidden && tab === 'projects'){ tab = wide.matches ? 'chat' : 'usage'; if(wide.matches) placeChat('tab') }
 
 }
 function drawPanel(tick){
@@ -810,7 +814,7 @@ wide.addEventListener('change', () => placeChat(wide.matches && tab === 'chat' ?
 if(wide.matches){ tab = 'chat'; placeChat('tab'); drawPanel() }
 
 // ---- Updating itself (owner, 5 December): the app checks for a new version and reloads when nothing would be lost ----
-const APP_V = 49;
+const APP_V = 50;
 function idleForReload(){
   return !$('input').value.trim() && !pending.length && !uploading && !othering && !noting && !settingAsk && !ideaAsk && !sending
     && !Object.values(drafts).some(v => v && String(v).trim()) && !document.querySelector('.panel textarea:focus, .panel input:focus');
