@@ -731,29 +731,16 @@ async function askMissing(){
 }
 // The sidebar: collapsible on a wide screen (remembered on this device), a drawer on a phone.
 function closeSide(){ $('side').classList.remove('open'); $('side-scrim').hidden = true }
-$('menu').onclick = () => { $('side').classList.add('open'); $('side-scrim').hidden = false; const s = $('side').querySelector('[aria-selected=true]'); (s || $('pt-projects')).focus() };
+$('menu').onclick = () => { $('side').classList.add('open'); $('side-scrim').hidden = false; const s = $('side').querySelector('[aria-selected=true]'); (s || $('pt-chat')).focus() };
 $('side-scrim').onclick = closeSide;
 document.addEventListener('keydown', e => { if(e.key === 'Escape' && $('side').classList.contains('open')){ closeSide(); $('menu').focus() } });
 const setCollapsed = c => { $('side').classList.toggle('collapsed', c); $('side-toggle').textContent = c ? '»' : '«'; const t = c ? 'Expand the sidebar' : 'Collapse the sidebar'; $('side-toggle').title = t; $('side-toggle').setAttribute('aria-label', t) };
 try{ setCollapsed(localStorage.getItem('side-collapsed') === '1') }catch(e){}
 $('side-toggle').onclick = () => { const c = !$('side').classList.contains('collapsed'); setCollapsed(c); try{ localStorage.setItem('side-collapsed', c ? '1' : '0') }catch(e){} };
 function projectTabs(){
-  const box = $('ptabs'), rows = snaps.projects ? snaps.projects.items : [], keep = box.scrollTop;
-  box.textContent = '';
-  for(const r of rows.filter(x => x.id !== 'app')){
-    const b = el('button', 'ptab'); b.title = r.name + ' · ' + DOT_WORDS[activity(r)]; b.append(dot(r), el('span', 'lbl', r.name)); b.type = 'button'; b.setAttribute('role', 'tab'); b.setAttribute('aria-controls', 'pv-projects');
-    b.setAttribute('aria-selected', String(tab === 'projects' && projSel === r.id));
-    const n = openCards().filter(c => cardProject(c) === r.id).length; if(n) b.append(el('span', 'n hot', String(n)));
-    b.onclick = () => { if(chatPlace !== 'home') placeChat('home'); tab = 'projects'; projSel = r.id; othering = noting = null; note(''); lastSig = ''; closeSide(); drawPanel() };
-    box.append(b);
-  }
-  box.scrollTop = keep;
-  const sel = box.querySelector('[aria-selected=true]'); if(sel) sel.scrollIntoView({block:'nearest'});
-  // With no projects (the owner moved them to Claude Projects, 5 Dec), the tab stays only while decisions or work need a home.
-  const hasRows = rows.some(x => x.id !== 'app'), other = openCards().length || (snaps.work && snaps.work.items.length);
-  $('pt-projects').hidden = !hasRows && !other; $('pt-projects').querySelector('.lbl').textContent = hasRows ? 'Projects' : 'Decisions and work';
-  if($('pt-projects').hidden && tab === 'projects'){ tab = wide.matches ? 'chat' : 'usage'; if(wide.matches) placeChat('tab') }
-
+  // The owner dropped the Projects tab (5 Dec): projects live in their Claude Projects, questions come in the chat or the morning list.
+  $('ptabs').textContent = ''; $('pt-projects').hidden = true;
+  if(tab === 'projects'){ tab = wide.matches ? 'chat' : 'usage'; if(wide.matches) placeChat('tab') }
 }
 function drawPanel(tick){
   try{
@@ -814,7 +801,7 @@ wide.addEventListener('change', () => placeChat(wide.matches && tab === 'chat' ?
 if(wide.matches){ tab = 'chat'; placeChat('tab'); drawPanel() }
 
 // ---- Updating itself (owner, 5 December): the app checks for a new version and reloads when nothing would be lost ----
-const APP_V = 50;
+const APP_V = 51;
 function idleForReload(){
   return !$('input').value.trim() && !pending.length && !uploading && !othering && !noting && !settingAsk && !ideaAsk && !sending
     && !Object.values(drafts).some(v => v && String(v).trim()) && !document.querySelector('.panel textarea:focus, .panel input:focus');
