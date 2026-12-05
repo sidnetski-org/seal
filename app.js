@@ -810,7 +810,7 @@ wide.addEventListener('change', () => placeChat(wide.matches && tab === 'chat' ?
 if(wide.matches){ tab = 'chat'; placeChat('tab'); drawPanel() }
 
 // ---- Updating itself (owner, 5 December): the app checks for a new version and reloads when nothing would be lost ----
-const APP_V = 47;
+const APP_V = 48;
 function idleForReload(){
   return !$('input').value.trim() && !pending.length && !uploading && !othering && !noting && !settingAsk && !ideaAsk && !sending
     && !Object.values(drafts).some(v => v && String(v).trim()) && !document.querySelector('.panel textarea:focus, .panel input:focus');

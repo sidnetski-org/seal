@@ -162,7 +162,7 @@ textarea.field{min-height:110px;resize:vertical}
 .side.collapsed #chat-dot{position:absolute;margin:-14px 0 0 18px}
 .page-title{font-size:var(--size-title);font-weight:600;margin:0;flex:1}
 .side-scrim{position:fixed;inset:0;background:rgba(0,0,0,.3);z-index:4}
-.side-stop{margin:0 var(--gap-s) var(--gap-s);min-height:40px;width:calc(100% - 2 * var(--gap-s))}
+.side-stop{align-self:flex-start;margin:0 var(--gap-s) var(--gap-s) calc(var(--gap-s) + var(--gap-m) - var(--gap-m));min-height:36px;padding:0 var(--gap-m);width:auto}
 .side.collapsed .side-stop{width:44px;height:44px;margin:0 auto var(--gap-s);padding:0;font-size:0}
 .side.collapsed .side-stop::before{content:"";display:block;width:12px;height:12px;margin:auto;background:#fff;border-radius:2px}
 /* On a wide screen the chat has no bar of its own: Stop and Secrets are in the sidebar (owner, 5 Dec). */
@@ -267,14 +267,13 @@ kbd{font-family:var(--mono);font-size:var(--size-small);border:1px solid var(--l
   <button class="stop side-stop" id="side-stop" type="button" title="Stop Sid at once"><span class="lbl">Stop Sid</span></button>
   <div class="side-list" role="tablist" aria-orientation="vertical">
     <button id="pt-chat" role="tab" aria-controls="pv-chat" aria-selected="false" type="button" data-short="C"><span class="lbl">Chat</span><span id="chat-dot"></span></button>
-    <p class="side-head">Projects</p>
     <div class="ptabs" id="ptabs"></div>
     <div class="side-foot">
       <button id="pt-projects" role="tab" aria-controls="pv-projects" aria-selected="true" type="button" data-short="P"><span class="lbl">Projects</span></button>
       <button id="pt-usage" role="tab" aria-controls="pv-usage" aria-selected="false" type="button" data-short="U"><span class="lbl">Usage</span></button>
+      <button id="side-secrets" type="button" data-short="K" title="Seal or open a secret"><span class="lbl">Secrets</span></button>
       <button id="pt-settings" role="tab" aria-controls="pv-settings" aria-selected="false" type="button" data-short="S"><span class="lbl">Settings</span></button>
       <button id="pt-ideas" role="tab" aria-controls="pv-ideas" aria-selected="false" type="button" data-short="I"><span class="lbl">Ideas</span></button>
-      <button id="side-secrets" type="button" data-short="K" title="Seal or open a secret"><span class="lbl">Secrets</span></button>
     </div>
   </div>
 </nav>
@@ -364,7 +363,7 @@ kbd{font-family:var(--mono);font-size:var(--size-small);border:1px solid var(--l
     <p class="hint" id="sec-note"></p>
   </div>
   <div class="row"><button class="link" id="notif" type="button" hidden>Turn on notifications</button><button class="link" id="forget" type="button">Disconnect this device</button></div>
-  <p class="hint" id="app-version">App version 47, 5 December 2026: Stop and Secrets in the sidebar.</p>
+  <p class="hint" id="app-version">App version 48, 5 December 2026: sidebar order.</p>
 </div></section>
 
 <script src="app.js"></script>
